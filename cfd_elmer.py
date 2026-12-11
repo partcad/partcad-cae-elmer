@@ -20,6 +20,21 @@ pressure boundary from being met by a swirl it cannot answer.
 FlowSolve, stabilized linear elements, Newton after the first iterations. The
 flow rate is integrated over the outlets from the velocities on them; the model
 is the boundary coloured by pressure.
+
+The `measurements`, under PartCAD's names and in its units, SI:
+
+    flow_rate       m^3/s   the volume of fluid leaving through the outlets each second
+    peak_speed      m/s     the highest speed of the fluid at any node of the mesh
+    mean_speed      m/s     the flow rate over the outlets' total area
+    pressure_drop   Pa      the static pressure of the solution, inlets minus outlets
+    reynolds                at the outlets: density * mean speed * diameter / viscosity
+
+A part that states a `validation:` is judged by those (`flow_rate >= 1.5e-6`),
+and the `max_velocity` and `min_flow_rate` findings are only reported beside it.
+A flow that did not settle, or one too fast for a laminar model, is a finding
+that names no `limit`: it says the numbers cannot be trusted, and fails the part
+whatever its validation says. The one line said of every run is a note, which
+PartCAD logs as INFO.
 """
 
 import math
@@ -64,7 +79,7 @@ def _analyse(path, request):
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
         mesh, boundaries = elmer.mesh_part(request, {**inlets, **outlets}, work, 1, rest="walls")
         log = elmer.solve(work, _sif(request, boundaries, list(inlets), pressures, list(outlets), density, viscosity))
-        points, cells, fields = elmer.read_vtu(elmer.find_vtu(work))
+        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
 
     velocity = fields.get("velocity")
     pressure = [value[0] for value in fields.get("pressure", [])]
@@ -84,15 +99,128 @@ def _analyse(path, request):
         for name, record in zip(outlets, outlet_records)
     )
     outlet_area = sum(float(record["area"]) for record in outlet_records) * elmer.M2_PER_MM2
-    mean_speed = flow / outlet_area if outlet_area else 0.0
+    mean_speed = flow / outlet_area if outlet_area else None
+    # At the nodes: FlowSolve is a finite element solver, and a node is where
+    # it says what the velocity is.
     peak_speed = max(elmer.magnitude(velocity))
-    reynolds = density * abs(mean_speed) * math.sqrt(4.0 * outlet_area / math.pi) / viscosity
+    reynolds = _reynolds(density, viscosity, mean_speed, outlet_area)
 
+    def pressure_at(k):
+        return pressure[at[k]] if at[k] is not None else None
+
+    # The static pressure of the solution over each end, rather than the
+    # pressure the inlets were pushed with: an inlet is driven by an imposed
+    # normal traction ('External Pressure') and an outlet left free of one,
+    # and the pressure the flow settles to there differs from those by the
+    # viscous normal stress, which a developed flow makes small but nothing
+    # makes nought.
+    pressure_drop = _difference(_mean_over(mesh, inlets, pressure_at), _mean_over(mesh, outlets, pressure_at))
+
+    findings.extend(_verdict(log, flow, peak_speed, reynolds, request))
+    return {
+        "success": True,
+        "findings": findings,
+        # Reported whether or not there is a finding, and in SI, as the summary
+        # says them; a PartCAD older than the one that reads it leaves it unread.
+        "measurements": _measurements(flow, peak_speed, mean_speed, pressure_drop, reynolds),
+        # A note rather than a warning, which PartCAD logs as INFO: a run that
+        # found nothing has nothing the reader has to act on.
+        "notes": [
+            "Flow rate %.4g m^3/s (%.4g L/min), mean outlet speed %s m/s, peak speed %.4g m/s, Reynolds number "
+            "%s, driven by %s, over %d elements"
+            % (
+                flow,
+                flow * 60000.0,
+                "%.4g" % mean_speed if mean_speed is not None else "unknown",
+                peak_speed,
+                "%.3g" % reynolds if reynolds is not None else "unknown",
+                ", ".join("%.4g Pa" % value for value in pressures),
+                mesh.element_count,
+            )
+        ],
+    }
+
+
+def _reynolds(density, viscosity, mean_speed, outlet_area):
+    """The Reynolds number at the outlets, or None without a speed to have it of.
+
+    The diameter is that of a circle of the outlets' total area: the formula
+    every implementation of PartCAD's `cfd` uses, so that one `reynolds` reads
+    the same whichever solver answered.
+    """
+    if mean_speed is None or not outlet_area or not viscosity:
+        return None
+    return density * abs(mean_speed) * math.sqrt(4.0 * outlet_area / math.pi) / viscosity
+
+
+def _mean_over(mesh, groups, value_at):
+    """The area-weighted mean of a nodal value over the triangles of 'groups', or None where it has none.
+
+    'value_at' gives the value at a node of 'mesh', by its index in
+    'mesh.coordinates', or None where the solver said nothing; a triangle that
+    has a corner without one is left out of the mean rather than counted as
+    nought. On the linear triangles a flow is meshed with, the mean of the
+    three corners is the mean over the triangle.
+    """
+    index = {int(tag): k for k, tag in enumerate(mesh.node_tags)}
+    total = area = 0.0
+    for group in groups:
+        for triangle in mesh.groups.get(group, []):
+            corners = [index[int(tag)] for tag in triangle]
+            values = [value_at(k) for k in corners]
+            if any(value is None for value in values):
+                continue
+            a, b, c = (mesh.coordinates[k] for k in corners)
+            u = [b[i] - a[i] for i in range(3)]
+            v = [c[i] - a[i] for i in range(3)]
+            cross = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            weight = 0.5 * math.sqrt(sum(component * component for component in cross))
+            total += weight * sum(values) / 3.0
+            area += weight
+    return total / area if area > 0 else None
+
+
+def _difference(upstream, downstream):
+    """Inlets minus outlets, or None when either end said nothing."""
+    if upstream is None or downstream is None:
+        return None
+    return upstream - downstream
+
+
+def _measurements(flow, peak_speed, mean_speed, pressure_drop, reynolds):
+    """The numbers of a run, by the names PartCAD reads them under ('partcad.cae.MEASUREMENTS').
+
+    All in SI, which is what the input file works in and what PartCAD measures
+    a flow in, so nothing is converted. A number the run could not work out --
+    a mean speed with no outlet area to divide by, a pressure drop with no
+    pressure on an end -- is None here and left out, rather than said to be
+    nought.
+    """
+    measured = {
+        "flow_rate": flow,
+        "peak_speed": peak_speed,
+        "mean_speed": mean_speed,
+        "pressure_drop": pressure_drop,
+        "reynolds": reynolds,
+    }
+    return {name: float(value) for name, value in measured.items() if value is not None}
+
+
+def _verdict(log, flow, peak_speed, reynolds, request):
+    """What the flow means, as findings: whether it can be trusted, then the thresholds the package configured.
+
+    A flow that did not settle, and one too fast for the laminar model this is,
+    say the numbers cannot be trusted, and name no `limit`: PartCAD fails a part
+    over them whatever its validation says. The thresholds' findings name the
+    parameter that decided each, as `limit`, and a part that states a
+    `validation:` has replaced them with limits of its own.
+    """
+    findings = []
     if "did not converge" in log.lower() or "max iterations reached" in log.lower():
         findings.append(
             {"severity": WARNING, "message": "The flow did not settle: these numbers are not a steady state."}
         )
-    if reynolds > TURBULENT_REYNOLDS:
+    if reynolds is not None and reynolds > TURBULENT_REYNOLDS:
         findings.append(
             {
                 "severity": WARNING,
@@ -107,6 +235,7 @@ def _analyse(path, request):
                 "severity": WARNING,
                 "message": "The flow reaches %.3g m/s, past the %.3g m/s it is allowed." % (peak_speed, float(limit)),
                 "where": "peak speed",
+                "limit": "max_velocity",
             }
         )
     minimum = request.get("min_flow_rate")
@@ -116,25 +245,10 @@ def _analyse(path, request):
                 "severity": WARNING,
                 "message": "The part passes %.4g m^3/s, short of the %.4g m^3/s it has to." % (flow, float(minimum)),
                 "where": "flow rate",
+                "limit": "min_flow_rate",
             }
         )
-    return {
-        "success": True,
-        "findings": findings,
-        "warnings": [
-            "Flow rate %.4g m^3/s (%.4g L/min), mean outlet speed %.4g m/s, peak speed %.4g m/s, Reynolds number "
-            "%.3g, driven by %s, over %d elements"
-            % (
-                flow,
-                flow * 60000.0,
-                mean_speed,
-                peak_speed,
-                reynolds,
-                ", ".join("%.4g Pa" % value for value in pressures),
-                mesh.element_count,
-            )
-        ],
-    }
+    return findings
 
 
 def _sif(request, boundaries, inlets, pressures, outlets, density, viscosity):

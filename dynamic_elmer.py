@@ -15,10 +15,20 @@ mode as the model: a part coloured by how far each point moves when it rings at
 its lowest frequency, the thing to stiffen if that frequency is too low. A
 first frequency under `min_frequency` is a finding: a part that rings within
 reach of whatever drives it -- a motor, a fan, a road -- resonates.
+
+The `measurements`, under PartCAD's names and in its units:
+
+    first_frequency   Hz   the lowest natural frequency of the part, held as it is
+    frequencies       Hz   every one found, lowest first: as many as `modes` asks for
+
+A part that states a `validation:` is judged by those (`first_frequency >=
+150`), and the `min_frequency` finding is only reported beside it. The one line
+said of every run, the frequencies, is a note, which PartCAD logs as INFO.
 """
 
 import math
 import os
+import re
 import sys
 import tempfile
 
@@ -54,40 +64,93 @@ def _analyse(path, request):
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
         mesh, boundaries = elmer.mesh_part(request, fixed, work, int(request.get("mesh_order", 2)))
         log = elmer.solve(work, _sif(request, boundaries, fixed, modes))
-        points, cells, fields = elmer.read_vtu(elmer.find_vtu(work))
+        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
 
     eigenvalues = elmer.eigenvalues(log)[:modes]
     if not eigenvalues:
         raise support.ToolFailed("ElmerSolver computed no eigenvalues: the modal analysis did not converge")
-    frequencies = [math.sqrt(max(value, 0.0)) / (2.0 * math.pi) for value in eigenvalues]
+    numbers, frequencies = _ascending(eigenvalues)
 
-    shape = _first_mode(fields)
+    # The lowest mode, under the number Elmer gave it, whichever that is.
+    shape = _mode(fields, numbers[0])
     support.write_glb(path, points, elmer.surface(points, cells), shape or [0.0] * len(points), low=0.0)
 
-    limit = request.get("min_frequency")
-    if limit is not None and frequencies[0] < float(limit):
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The part's first natural frequency is %.4g Hz, under the %.4g Hz it has to stay above: "
-                "it will resonate with anything driving it near that." % (frequencies[0], float(limit)),
-                "where": "first natural frequency",
-            }
-        )
+    findings.extend(_verdict(frequencies, request))
     return {
         "success": True,
         "findings": findings,
-        "warnings": [
+        # Reported whether or not there is a finding, and in Hz, as the summary
+        # says them; a PartCAD older than the one that reads it leaves it unread.
+        "measurements": _measurements(frequencies),
+        # A note rather than a warning, which PartCAD logs as INFO: a run that
+        # found nothing has nothing the reader has to act on.
+        "notes": [
             "Natural frequencies %s Hz, over %d elements"
             % (", ".join("%.5g" % value for value in frequencies), mesh.element_count)
         ],
     }
 
 
-def _first_mode(fields):
-    """How far each point moves in the first mode, scaled so the most is 1."""
+def _ascending(eigenvalues):
+    """The modes lowest first: Elmer's number for each, and its natural frequency in Hz.
+
+    An eigenvalue of an undamped structure is the square of an angular
+    frequency, so a frequency is its root over 2 pi; one a hair under nought is
+    a rigid-body mode the solver did not quite hit, and rings at 0 Hz. Elmer
+    numbers the modes in the order its eigensolver hands them back, from 1, and
+    that order is not something to promise a reader: sorted here, each mode
+    keeping its number, so that "the first mode" is the lowest one wherever it
+    is said or drawn.
+    """
+    order = sorted(range(len(eigenvalues)), key=lambda k: eigenvalues[k])
+    numbers = [k + 1 for k in order]
+    frequencies = [math.sqrt(max(eigenvalues[k], 0.0)) / (2.0 * math.pi) for k in order]
+    return numbers, frequencies
+
+
+def _measurements(frequencies):
+    """The numbers of a run, by the names PartCAD reads them under ('partcad.cae.MEASUREMENTS').
+
+    `frequencies` in Hz, and reported lowest first whatever order they come in,
+    since that is what PartCAD promises a validation: `first_frequency` is
+    `frequencies[0]`. Nothing at all for a run that found none, rather than a
+    first frequency of nought.
+    """
+    if not frequencies:
+        return {}
+    frequencies = sorted(float(value) for value in frequencies)
+    return {"first_frequency": frequencies[0], "frequencies": frequencies}
+
+
+def _verdict(frequencies, request):
+    """What the frequencies mean, as findings: a first one under `min_frequency`, when that is set.
+
+    The finding names the threshold that decided it, as `limit`: a part that
+    states a `validation:` has replaced it with a limit of its own, and PartCAD
+    does not fail it over this one.
+    """
+    limit = request.get("min_frequency")
+    if limit is None or not frequencies or frequencies[0] >= float(limit):
+        return []
+    return [
+        {
+            "severity": WARNING,
+            "message": "The part's first natural frequency is %.4g Hz, under the %.4g Hz it has to stay above: "
+            "it will resonate with anything driving it near that." % (frequencies[0], float(limit)),
+            "where": "first natural frequency",
+            "limit": "min_frequency",
+        }
+    ]
+
+
+def _mode(fields, number):
+    """How far each point moves in mode 'number', as Elmer numbered it, scaled so the most is 1.
+
+    Elmer writes mode 3 of the displacement as 'displacement EigenMode3'; the
+    name is matched to its end, so that mode 1 is not mode 10.
+    """
     for name in sorted(fields):
-        if "eigenmode1" in name.lower().replace(" ", "") or name.lower().endswith("eigenmode1"):
+        if re.search(r"eigenmode%d$" % number, name.lower().replace(" ", "")):
             moved = elmer.magnitude(fields[name])
             peak = max(moved, default=0.0)
             return [value / peak for value in moved] if peak > 0 else moved
