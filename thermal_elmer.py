@@ -17,6 +17,16 @@ to go, so at least one surface has to be held at a temperature or cooled.
 
 The answer is the temperature field, as the model coloured by it, and its range
 as a measurement; a part hotter than `max_temperature` anywhere is a finding.
+
+The `measurements`, under PartCAD's names and in its units:
+
+    peak_temperature   C   the highest temperature anywhere in the part
+    min_temperature    C   the lowest temperature anywhere in the part
+
+A part that states a `validation:` is judged by those (`peak_temperature <=
+70`), and the `max_temperature` finding is only reported beside it. The one
+line said of every run, the range and the power put in, is a note, which
+PartCAD logs as INFO.
 """
 
 import os
@@ -56,32 +66,60 @@ def _analyse(path, request):
             request, {**held, **heated, **cooled}, work, int(request.get("mesh_order", 2))
         )
         elmer.solve(work, _sif(request, boundaries, held, held_records, heated, heated_records, cooled, cooled_records))
-        points, cells, fields = elmer.read_vtu(elmer.find_vtu(work))
+        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
 
+    # In Celsius, as the input file stated every temperature: see '_sif'.
     temperature = [value[0] for value in fields.get("temperature", [])]
     if not temperature:
         raise support.ToolFailed("ElmerSolver produced no temperatures")
     support.write_glb(path, points, elmer.surface(points, cells), temperature)
 
     hottest, coldest = max(temperature), min(temperature)
-    limit = request.get("max_temperature")
-    if limit is not None and hottest > float(limit):
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The part reaches %.4g C, past the %.4g C it may." % (hottest, float(limit)),
-                "where": "hottest point",
-            }
-        )
+    findings.extend(_verdict(hottest, request))
     put_in = sum(float(record["heat"]) for record in heated_records)
     return {
         "success": True,
         "findings": findings,
-        "warnings": [
+        # Reported whether or not there is a finding; a PartCAD older than the
+        # one that reads it leaves it unread.
+        "measurements": _measurements(hottest, coldest),
+        # A note rather than a warning, which PartCAD logs as INFO: a run that
+        # found nothing has nothing the reader has to act on.
+        "notes": [
             "Temperature from %.4g C to %.4g C, %.4g W put in, over %d elements"
             % (coldest, hottest, put_in, mesh.element_count)
         ],
     }
+
+
+def _measurements(hottest, coldest):
+    """The numbers of a run, by the names PartCAD reads them under ('partcad.cae.MEASUREMENTS').
+
+    Both in degrees Celsius, which is what the solution is in already: the
+    input file states every temperature in Celsius, and nothing in it depends on
+    where the scale's zero is (see '_sif'), so there is no kelvin to convert.
+    """
+    return {"peak_temperature": float(hottest), "min_temperature": float(coldest)}
+
+
+def _verdict(hottest, request):
+    """What the temperatures mean, as findings: a part hotter than `max_temperature`, when that is set.
+
+    The finding names the threshold that decided it, as `limit`: a part that
+    states a `validation:` has replaced it with a limit of its own, and PartCAD
+    does not fail it over this one.
+    """
+    limit = request.get("max_temperature")
+    if limit is None or hottest <= float(limit):
+        return []
+    return [
+        {
+            "severity": WARNING,
+            "message": "The part reaches %.4g C, past the %.4g C it may." % (hottest, float(limit)),
+            "where": "hottest point",
+            "limit": "max_temperature",
+        }
+    ]
 
 
 def _sif(request, boundaries, held, held_records, heated, heated_records, cooled, cooled_records):
@@ -89,7 +127,10 @@ def _sif(request, boundaries, held, held_records, heated, heated_records, cooled
 
     Temperatures stay in Celsius: conduction and convection are linear in the
     temperature, so the scale's zero does not matter -- only radiation would
-    need kelvin, and nothing here radiates.
+    need kelvin, and nothing here radiates. Elmer works in whatever unit it is
+    handed, so the temperature field it writes back is in Celsius too, which is
+    the unit PartCAD measures in: a part held at 20 C comes back at 20, not at
+    293.15.
     """
     ambient = float(request.get("ambient_temperature", 20.0))
     sif = (

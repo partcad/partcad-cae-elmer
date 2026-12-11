@@ -172,13 +172,23 @@ SIF_ITERATIVE = """
 """
 
 
-def result_output(index):
+def result_output(index, boundaries=False):
     """Solver number 'index': one that writes every field, at every node, as an ASCII VTU file.
 
     ASCII so that it can be read back here with a regular expression rather than
     a VTK library; the bulk elements only, since the surface drawn is worked out
-    from them.
+    from them -- unless 'boundaries' asks for the boundary elements too, each
+    with the number of the boundary condition it belongs to, which is how an
+    analysis finds the nodes one condition holds (see 'read_vtu'). The offset
+    Elmer would add to those numbers by default, to keep them apart from the
+    bodies', is set to nought so that a boundary element carries its condition's
+    number as the input file wrote it; the two are told apart by the kind of
+    cell instead.
     """
+    if boundaries:
+        elements = "  Save Bulk Only = Logical False\n  Save Geometry Ids = Logical True\n  BC Id Offset = Integer 0"
+    else:
+        elements = "  Save Bulk Only = Logical True\n  Save Geometry Ids = Logical False"
     return """
 Solver %d
   Exec Solver = After Simulation
@@ -187,10 +197,12 @@ Solver %d
   Output File Name = "result"
   Vtu Format = Logical True
   Ascii Output = Logical True
-  Save Bulk Only = Logical True
-  Save Geometry Ids = Logical False
+%s
 End
-""" % index
+""" % (
+        index,
+        elements,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -232,11 +244,15 @@ def _section(text, tag):
 
 
 def read_vtu(path):
-    """An ASCII VTU file as (points, cells by type, point fields).
+    """An ASCII VTU file as (points, cells by type, point fields, boundary cells by condition).
 
     'points' is a list of (x, y, z); 'cells' maps a VTK type to the point index
     lists of the cells of that type; 'fields' maps an array name to its values,
-    one tuple per point.
+    one tuple per point. 'boundaries' maps the number of a boundary condition to
+    the point index lists of the boundary cells it applies to, for a file
+    written with them (`result_output(boundaries=True)`), and is empty for any
+    other: a cell is a boundary cell when it is not one of the volume cells in
+    'CORNERS', and the condition it belongs to is its 'GeometryIds'.
     """
     text = open(path, errors="replace").read()
     ((_size, raw),) = _arrays(_section(text, "Points")).values()
@@ -247,17 +263,20 @@ def read_vtu(path):
     connectivity = [int(value) for value in topology["connectivity"][1]]
     offsets = [int(value) for value in topology["offsets"][1]]
     types = [int(value) for value in topology["types"][1]]
-    cells = {}
+    ids = [int(value) for value in _arrays(_section(text, "CellData")).get("GeometryIds", (1, []))[1]]
+    cells, boundaries = {}, {}
     start = 0
-    for end, kind in zip(offsets, types):
+    for number, (end, kind) in enumerate(zip(offsets, types)):
         cells.setdefault(kind, []).append(connectivity[start:end])
+        if kind not in CORNERS and number < len(ids):
+            boundaries.setdefault(ids[number], []).append(connectivity[start:end])
         start = end
 
     fields = {}
     for name, (size, raw) in _arrays(_section(text, "PointData")).items():
         numbers = [float(value) for value in raw]
         fields[name] = [tuple(numbers[k : k + size]) for k in range(0, len(numbers), size)]
-    return points, cells, fields
+    return points, cells, fields, boundaries
 
 
 def surface(points, cells):
