@@ -2,21 +2,26 @@
 # input files, the verdicts, what a run keeps, and the result it hands PartCAD
 # as values -- each analysis run against a stand-in for Elmer that writes what
 # gmsh, ElmerGrid and ElmerSolver write, and its record read back with
-# PartCAD's own reader.
+# PartCAD's own reader; the files real runs wrote (`samples`), read into what
+# `pc` said of them; and the cantilever and the pipe solved end to end against
+# their closed forms.
 #
-# `image.yml` builds the runtime and does nothing else; until this, no test of
-# this package ran anywhere but on a contributor's machine.
-#
-# Elmer itself is not installed: it is a PPA and a package, not one apt line,
-# and the image is where it runs. So the runs end to end -- the cantilever and
-# the pipe against their closed forms -- skip here, and say so.
+# They run INSIDE the image this package builds - the one `partcad.yaml` pins,
+# `<tag>-amd64` as PartCAD pulls it, and built here from the Dockerfile where a
+# change to the image means it is not published yet - so the solver the
+# end-to-end tests run is the one a run of PartCAD's runs, and they run rather
+# than skip. `image.yml` builds and publishes that image; this tests in it.
 #
 # PartCAD's half of a run -- its verdicts, its record writer and the result
 # record (`cae_support`, `record` and `cae_result`, in its wrappers) -- is read
 # from a checkout of PartCAD, `devel` unless the repository variable
 # `PARTCAD_REF` names another ref: a change there that moves the contract fails
-# here before it is released. A PartCAD without the result record skips the
-# tests that need it, and says so.
+# here before it is released. So are the versions of the CAD kernel its
+# sandboxes pin (`sandbox_versions.py`), which a part the tests build is built
+# with. A test that needs the result record skips, with
+# one reason, on a PartCAD without it; the job's summary says how many ran
+# against the record, and the job fails if none did while the PartCAD it read
+# has the record (`conftest.py`).
 name: Test
 
 on:
@@ -35,6 +40,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGE: ghcr.io/partcad/partcad-cae-elmer
+  PYTHON_VERSION: "3.11"
+
 jobs:
   pytest:
     runs-on: ubuntu-24.04
@@ -47,23 +56,40 @@ jobs:
           repository: partcad/partcad
           ref: ${{ vars.PARTCAD_REF || 'devel' }}
           path: partcad
-          sparse-checkout: src/partcad/wrappers
+          sparse-checkout: src/partcad
 
-      - uses: actions/setup-python@v5
-        with:
-          # What the image runs, and this package declares no other.
-          python-version: "3.11"
-
-      - name: Install
+      - name: The image this package pins, to test in
+        id: image
+        env:
+          PYTHON_VERSION: ${{ env.PYTHON_VERSION }}
         run: |
           set -e
-          python -m pip install --upgrade pip
-          # What the tests read the declaration with, and what the scripts
-          # import (`pythonRequirements`) short of gmsh, which only a run end
-          # to end needs -- and that needs Elmer, which is not here.
-          python -m pip install pytest pyyaml numpy
+          PINNED="${IMAGE}:$(./image-tag.sh)-amd64"
+          if docker pull "${PINNED}"; then
+            echo "Testing in ${PINNED}, as published."
+          else
+            echo "${PINNED} is not published (this changes the image): building it here to test in."
+            docker build --build-arg "PYTHON_VERSION=${PYTHON_VERSION}" --build-arg ARCH=amd64 --tag "${PINNED}" .
+          fi
+          echo "IMAGE=${PINNED}" >> "${GITHUB_OUTPUT}"
 
-      - name: Run the tests
+      - name: Run the tests in it
         env:
-          PARTCAD_WRAPPERS: ${{ github.workspace }}/partcad/src/partcad/wrappers
-        run: pytest -v -rs test_elmer.py
+          PINNED: ${{ steps.image.outputs.IMAGE }}
+          PYTHON_VERSION: ${{ env.PYTHON_VERSION }}
+        run: |
+          set +e
+          # As root, so that what the tests need beside the solver can be put
+          # into the image's interpreter for this run alone: pytest, what they
+          # read the declaration with, numpy, and build123d for the parts the end-to-end runs solve. And the Python version
+          # `image-tag.sh` hashes, which the image sets to its own full one.
+          docker run --rm --user root \
+            --volume "${PWD}:/work" --workdir /work \
+            --env PARTCAD_WRAPPERS=/work/partcad/src/partcad/wrappers \
+            --env GITHUB_STEP_SUMMARY=/work/.test-summary.md \
+            --env PYTHON_VERSION="${PYTHON_VERSION}" \
+            --entrypoint /bin/sh "${PINNED}" -c \
+            'python3 -m pip install --quiet --root-user-action=ignore pytest pyyaml numpy $(python3 -c "import runpy; v = runpy.run_path(\"partcad/src/partcad/sandbox_versions.py\"); print(v[\"BUILD123D\"], v[\"OCP\"])") && python3 -m pytest -v -rs test_elmer.py'
+          STATUS=$?
+          cat .test-summary.md >> "${GITHUB_STEP_SUMMARY}" 2>/dev/null
+          exit "${STATUS}"

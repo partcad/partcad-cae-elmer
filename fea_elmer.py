@@ -53,11 +53,20 @@ LOADS = "displacement loads"
 def process(path, request):
     try:
         return _analyse(path, request)
-    except (support.ToolMissing, support.ToolFailed) as e:
+    except (support.ToolMissing, support.ToolFailed, support.Misconfigured) as e:
         return support.failed(e)
 
 
 def _analyse(path, request):
+    # The limits the numbers are judged against, as numbers from here on, or
+    # refused now - a null 'yield_strength' judged nothing, silently - rather
+    # than after the solver ran: PartCAD's one conversion of them.
+    request = support.numbers(
+        request,
+        required=(("yield_strength", 2.5e8), ("safety_factor", 1.5)),
+        optional=("max_displacement",),
+        positive=("safety_factor",),
+    )
     findings = []
     fixed, fixed_records, fixed_empty = support.condition_groups(request, "fix", "fix")
     loaded, loaded_records, loaded_empty = support.condition_groups(request, "load", "load")

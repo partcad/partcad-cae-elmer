@@ -560,8 +560,48 @@ def put_array(result, notes, array, values, step=0, unit=None, scale=None, quant
     return put_field(result, notes, name, converted, step=step, unit=unit, kind=kind, quantity=quantity)
 
 
+# The stress StressSolve writes when asked to 'Calculate Stresses': not one
+# array of six, but six scalars, one per component, in Pa ('stress_xx' and
+# the rest, each with ' EigenMode<n>' after it in an eigen analysis). Put back
+# together as one symmetric tensor in the result's order - xx, yy, zz, xy, yz,
+# zx ('record.Result.field') - which 'ARRAYS' hands over in MPa.
+STRESS_COMPONENTS = ("stress_xx", "stress_yy", "stress_zz", "stress_xy", "stress_yz", "stress_xz")
+STRESS_COMPONENT = re.compile(r"^(stress_(?:xx|yy|zz|xy|yz|xz))(\s*EigenMode\d+)?$", re.I)
+
+
+def tensors(fields, notes=None):
+    """'fields' with every complete set of Elmer's six stress components put back together as one 'stress' array.
+
+    A set missing a component is left as Elmer wrote it, and said in 'notes':
+    five of the six are no tensor.
+    """
+    sets = {}
+    for array in fields:
+        match = STRESS_COMPONENT.match(array)
+        if match:
+            sets.setdefault(match.group(2) or "", {})[match.group(1).lower()] = array
+    combined = dict(fields)
+    for suffix, parts in sorted(sets.items()):
+        if set(parts) != set(STRESS_COMPONENTS):
+            if notes is not None:
+                notes.append(
+                    "Elmer wrote %d of the six components of the stress%s, which are no tensor: handed over as written"
+                    % (len(parts), suffix)
+                )
+            continue
+        columns = [fields[parts[component]] for component in STRESS_COMPONENTS]
+        combined["stress" + suffix] = [tuple(column[node][0] for column in columns) for node in range(len(columns[0]))]
+        for component in STRESS_COMPONENTS:
+            del combined[parts[component]]
+    return combined
+
+
 def put_arrays(result, notes, fields):
-    """Put every array of a VTU result into 'result', each a field in a reader's units ('put_array')."""
+    """Put every array of a VTU result into 'result', each a field in a reader's units ('put_array').
+
+    Elmer's six stress components are one field, the stress tensor ('tensors').
+    """
+    fields = tensors(fields, notes)
     for array in sorted(fields):
         put_array(result, notes, array, fields[array])
 
@@ -569,7 +609,7 @@ def put_arrays(result, notes, fields):
 def modes_of(fields):
     """The arrays of an eigen analysis: '{variable: {mode as Elmer numbered it: values}}'."""
     modes = {}
-    for array, values in fields.items():
+    for array, values in tensors(fields).items():
         match = EIGENMODE.match(array)
         if match:
             modes.setdefault(match.group(1).strip(), {})[int(match.group(2))] = values

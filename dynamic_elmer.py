@@ -44,11 +44,14 @@ from elmer_common import support  # noqa: E402
 def process(path, request):
     try:
         return _analyse(path, request)
-    except (support.ToolMissing, support.ToolFailed) as e:
+    except (support.ToolMissing, support.ToolFailed, support.Misconfigured) as e:
         return support.failed(e)
 
 
 def _analyse(path, request):
+    # The lowest frequency allowed, as a number from here on or refused now
+    # rather than after the solver ran: PartCAD's one conversion of limits.
+    request = support.numbers(request, optional=("min_frequency",))
     findings = []
     fixed, fixed_records, fixed_empty = support.condition_groups(request, "fix", "fix")
     findings.extend(elmer.nothing_covered(record) for record in fixed_empty)
@@ -146,16 +149,17 @@ def _result(kept, points, cells, fields, numbers, frequencies, request, notes):
                 elmer.put_array(result, notes, variable, shapes[number], step)
     limit = request.get("min_frequency")
     lowest = _first(frequencies)
-    if limit is not None and math.isfinite(float(limit)) and lowest is not None and math.isfinite(lowest):
+    if limit is not None and lowest is not None and math.isfinite(lowest):
+        # Of the run, not of a field: no colour shows a frequency. A floor,
+        # held where the lowest frequency is at it or above.
         result.limit(
-            "frequency",
-            threshold=float(limit),
+            None,
+            threshold=limit,
             peak=lowest,
             unit="Hz",
             quantity="first natural frequency",
             name="lowest frequency allowed",
-            # A floor: it held where the lowest frequency is at it or above.
-            held=lowest >= float(limit),
+            bound="lower",
         )
     if elmer.holds(result, "displacement"):
         result.default("displacement")

@@ -1,0 +1,199 @@
+ELMER SOLVER (v 26.2) STARTED AT: 2026/12/15 22:02:32
+ParCommInit: Initialize #PEs: 1
+MAIN: OMP_NUM_THREADS not set. Using only 1 thread per task.
+MAIN: 
+MAIN: =============================================================
+MAIN: ElmerSolver finite element software, Welcome!
+MAIN: This program is free software licensed under (L)GPL
+MAIN: Copyright 1st April 1995 - , CSC - IT Center for Science Ltd.
+MAIN: Webpage http://www.csc.fi/elmer, Email elmeradm@csc.fi
+MAIN: Version: 26.2-unknown (Rev: a19504a, Compiled: 2026-10-12)
+MAIN:  Running one task without MPI parallelization.
+MAIN:  Running with just one thread per task.
+MAIN: =============================================================
+MAIN: 
+MAIN: 
+MAIN: -------------------------------------
+MAIN: Reading Model: case.sif
+LoadInputFile: Scanning input file: case.sif
+LoadInputFile: Scanning only size info
+LoadInputFile: First time visiting
+LoadInputFile: Reading base load of sif file
+LoadInputFile: Loading input file: case.sif
+LoadInputFile: Reading base load of sif file
+LoadInputFile: Number of BCs: 1
+LoadInputFile: Number of Body Forces: 1
+WARNING:: LoadInputFile: Entry missing for: Body Force 1
+LoadInputFile: Number of Initial Conditions: 0
+LoadInputFile: Number of Materials: 1
+LoadInputFile: Number of Equations: 1
+LoadInputFile: Number of Solvers: 2
+LoadInputFile: Number of Bodies: 1
+Loading user function library: [StressSolve]...[StressSolver_Init0]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init0]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init0]
+LoadMesh: Loading serial mesh!
+ElmerMeshReader: Performing step: 1
+ElmerMeshReader: Base mesh name: ./mesh
+ReadHeaderFile: Reading header info from file: ./mesh/mesh.header
+InitializeMesh: Number of nodes in mesh: 341
+InitializeMesh: Number of bulk elements in mesh: 140
+InitializeMesh: Number of boundary elements in mesh: 14
+InitializeMesh: Initial number of max element nodes: 10
+ElmerMeshReader: Performing step: 2
+ReadNodesFile: Reading nodes from file: ./mesh/mesh.nodes
+SetMeshDimension: Dimension of mesh is: 3
+SetMeshDimension: Max dimension of mesh is: 3
+ElmerMeshReader: Performing step: 3
+ReadElementsFile: Reading bulk elements from file: ./mesh/mesh.elements
+ElmerMeshReader: Performing step: 4
+ReadBoundaryFile: Reading boundary elements from file: ./mesh/mesh.boundary
+PermuteNodeNumbering: Performing node mapping
+MapBodiesAndBCs: Remapping bodies
+MapBodiesAndBCs: Minimum initial body index: 1
+MapBodiesAndBCs: Maximum initial body index: 1
+MapBodiesAndBCs: Remapping boundaries
+MapBodiesAndBCs: Minimum initial boundary index: 1
+MapBodiesAndBCs: Maximum initial boundary index: 1
+ElmerMeshReader: Performing step: 5
+ElmerMeshReader: Performing step: 6
+LoadMesh: Loading mesh done
+LoadMesh: Preparing mesh done
+LoadMesh: Elapsed REAL time:     0.0012 (s)
+MeshStabParams: Computing stabilization parameters
+MeshStabParams: Elapsed REAL time:     0.0000 (s)
+MAIN: -------------------------------------
+AddMeshCoordinates: Setting mesh coordinates and time
+AddSolvers: Setting up 2 solvers
+AddSolvers: Setting up solver 1: linear elasticity
+AddEquationBasics: Using procedure: StressSolve StressSolver
+AddEquationBasics: Setting up solver: linear elasticity
+Loading user function library: [StressSolve]...[StressSolver_Init]
+StressSolve_init: --------------------------------------------------
+StressSolve_init: Solving displacements from linear elasticity model
+StressSolve_init: --------------------------------------------------
+Loading user function library: [StressSolve]...[StressSolver_bulk]
+Loading user function library: [StressSolve]...[StressSolver_bulk]
+Loading user function library: [StressSolve]...[StressSolver]
+AddEquationBasics: Creating standard variable: displacement
+OptimizeBandwidth: ---------------------------------------------------------
+OptimizeBandwidth: Computing matrix structure for: linear elasticity
+OptimizeBandwidth: Initial bandwidth for linear elasticity: 341
+OptimizeBandwidth: Optimized bandwidth for linear elasticity: 100
+OptimizeBandwidth: ---------------------------------------------------------
+AddEquationSolution: Repointing 3 eigenvalue components for: displacement
+AddEquationSolution: Eigenvalue component 1: displacement 1
+AddEquationSolution: Eigenvalue component 2: displacement 2
+AddEquationSolution: Eigenvalue component 3: displacement 3
+AddSolvers: Setting up solver 2: resultoutput
+AddEquationBasics: Using procedure: ResultOutputSolve ResultOutputSolver
+AddEquationBasics: Setting up solver: resultoutput
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_bulk]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_bulk]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver]
+AddTimeEtc: Setting time and other global variables
+MAIN: Random seed initialized to: 314159265
+SetInitialConditions: Setting up initial conditions (if any)
+MAIN: Number of timesteps to be saved: 1
+MAIN: 
+MAIN: -------------------------------------
+MAIN:  Steady state iteration:            1
+MAIN: -------------------------------------
+MAIN: 
+SingleSolver: Attempting to call solver: 1
+SingleSolver: Solver Equation string is: linear elasticity
+StressSolve: 
+StressSolve: --------------------------------------------------
+StressSolve: Solving displacements from linear elasticity model
+StressSolve: --------------------------------------------------
+DefaultStart: Starting solver: linear elasticity
+StressSolve: Starting assembly...
+StressSolve: Assembly:
+DefUtils::DefaultDirichletBCs: Setting Dirichlet boundary conditions
+EnforceDirichletConditions: Enforcing total of 111 Dirichlet conditions.
+EnforceDirichletConditions: Applying Dirichlet conditions using scaled diagonal
+ScaleLinearSystem: Creating > DiagScaling < vector of size 1023
+EnforceDirichletConditions: Dirichlet conditions enforced for dofs: 111
+DefaultSolve: Solving linear system with default routines
+SolveSystem: Solving linear system
+SolveLinearSystem: Assuming real valued linear system
+SolveLinearSystem: Assuming serial linear system
+ScaleLinearSystem: Creating > DiagScaling < vector of size 1023
+SolveEigenSystem: Solving real valued eigen system of size: 1023
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: .Using direct method: umfpack
+EigenSolve: 
+EigenSolve: Eigen system solution complete:
+EigenSolve: 
+EigenSolve: Convergence criterion is:    1.000E-09
+EigenSolve: Number of eigensystem iterations is: 9
+EigenSolve: Number of converged Ritz values is: 2
+EigenSolve: Number of update iterations taken: 1
+EigenSolve: Computed 2 Eigen Values
+EigenSolve: 1:    2.547326E+09   0.000000E+00
+EigenSolve: 2:    2.551314E+09   0.000000E+00
+EigenSolve: --------------------------------
+ComputeNorm: Computing norm of solution
+SolveLinearSystem: Repointing 3 eigenvalue components for: displacement
+DefaultFinish: Finished solver: linear elasticity
+StressSolver: All done
+StressSolver: ------------------------------------------
+ComputeNorm: Computing norm of solution
+ComputeChange: SS (ITER=1) (NRM,RELC): (  0.0000000      0.0000000     ) :: linear elasticity
+SingleSolver: Attempting to call solver: 2
+SingleSolver: Solver Equation string is: resultoutput
+ResultOutputSolver: -------------------------------------
+ResultOutputSolver: Saving with prefix: result
+ResultOutputSolver: Dimension of mesh is: 3
+ResultOutputSolver: Working on mesh 1: mesh with 341 nodes
+ResultOutputSolver: Creating list for saving - if not present
+CreateListForSaving: Field Variables for Saving
+CreateListForSaving: Vector Field 1: displacement
+ResultOutputSolver: Saving in unstructured VTK XML (.vtu) format
+VtuOutputSolver: Saving results in VTK XML format with prefix: result
+VtuOutputSolver: Saving number of partitions: 1
+SolverOutputDirectory: Creating directory: mesh
+VtuOutputSolver: Full filename base is: mesh/result
+GenerateSaveMask: Saving only bulk elements!
+GenerateSaveMask: Number of active elements 140 out of 154
+GenerateSaveMask: Number of geometry nodes 341 out of 341
+VtuOutputSolver: Total number of elements to save: 140
+VtuOutputSolver: Total number of geometry nodes to save: 341
+VtuOutputSolver: Total number of dof nodes to save: 341
+VtuOutputSolver: Maximum number of eigen/harmonic modes: 2
+VtuOutputSolver: Writing the vtu file: mesh/result_t0001.vtu
+AscBinWriteInit: Initializing buffered ascii/binary writing
+AscBinWriteInit: Writing in ascii
+AscBinWriteInit: Writing in double precision
+AscBinWriteInit: Writing to unit number: 58
+WriteVtuFile: Writing nodal fields
+WriteVtuFile: Saving 3-component variable: displacement
+WriteVtuFile: Number of nodal fields written: 2
+WriteVtuFile: Writing elemental fields
+WriteVtuFile: Number of elemental fields written: 0
+WriteVtuFile: Writing coordinates for each used node
+WriteVtuFile: Writing the elemental connectivity data
+AscBinWriteFree: Terminating buffered ascii/binary writing
+VtuOutputSolver: All done for now
+ResultOutputSolver: -------------------------------------
+ReloadInputFile: Reloading input file
+LoadInputFile: Loading input file:
+MAIN: Reporting unused list entries for sif improvement!
+MAIN: If you do not want these lines undefine > DEVEL_LISTUSAGE < !
+   Unused keywords:
+MAIN: *** Elmer Solver: ALL DONE ***
+Loading user function library: [StressSolve]...[StressSolver_Finalize]
+Loading user function library: [StressSolve]...[StressSolver_Finalize]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Finalize]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Finalize]
+MAIN: The end
+SOLVER TOTAL TIME(CPU,REAL):         0.40        0.15
+ELMER SOLVER FINISHED AT: 2026/12/15 22:02:32

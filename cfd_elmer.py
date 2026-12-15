@@ -53,11 +53,14 @@ from elmer_common import support  # noqa: E402
 def process(path, request):
     try:
         return _analyse(path, request)
-    except (support.ToolMissing, support.ToolFailed) as e:
+    except (support.ToolMissing, support.ToolFailed, support.Misconfigured) as e:
         return support.failed(e)
 
 
 def _analyse(path, request):
+    # The limits, as numbers from here on or refused now rather than after the
+    # solver ran: PartCAD's one conversion of them.
+    request = support.numbers(request, optional=("max_velocity", "min_flow_rate"))
     findings = []
     density = float(request.get("density", 1.204))
     viscosity = float(request.get("viscosity", 1.82e-5))
@@ -174,27 +177,31 @@ def _result(kept, points, cells, fields, peak_speed, fastest, flow, request, not
     result = elmer.result_of(kept, points, cells)
     elmer.put_arrays(result, notes, fields)
     limit = request.get("max_velocity")
-    if limit is not None and math.isfinite(float(limit)) and math.isfinite(peak_speed):
+    if limit is not None and math.isfinite(peak_speed):
         result.limit(
             "velocity",
-            threshold=float(limit),
+            threshold=limit,
             peak=peak_speed,
             unit="m/s",
             quantity="speed",
             name="speed allowed",
             at=fastest,
+            # Over every node: a wall holds the fluid still, so the fastest is
+            # never on the surface the result draws, and the legend says so.
+            where="inside the flow",
         )
     minimum = request.get("min_flow_rate")
-    if minimum is not None and math.isfinite(float(minimum)) and math.isfinite(flow):
+    if minimum is not None and math.isfinite(flow):
+        # Of the run, not of a field: no colour shows a flow rate. A floor,
+        # held where the flow is at it or above.
         result.limit(
-            "flow_rate",
-            threshold=float(minimum),
+            None,
+            threshold=minimum,
             peak=flow,
             unit="m^3/s",
             quantity="flow rate",
             name="lowest flow rate allowed",
-            # A floor: it held where the flow is at it or above.
-            held=flow >= float(minimum),
+            bound="lower",
         )
     if elmer.holds(result, "pressure"):
         result.default("pressure")

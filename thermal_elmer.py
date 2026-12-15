@@ -45,11 +45,14 @@ from elmer_common import support  # noqa: E402
 def process(path, request):
     try:
         return _analyse(path, request)
-    except (support.ToolMissing, support.ToolFailed) as e:
+    except (support.ToolMissing, support.ToolFailed, support.Misconfigured) as e:
         return support.failed(e)
 
 
 def _analyse(path, request):
+    # The temperature allowed, as a number from here on or refused now rather
+    # than after the solver ran: PartCAD's one conversion of limits.
+    request = support.numbers(request, optional=("max_temperature",))
     findings = []
     held, held_records, held_empty = support.condition_groups(request, "temperature", "temperature")
     heated, heated_records, heated_empty = support.condition_groups(request, "heat", "heat")

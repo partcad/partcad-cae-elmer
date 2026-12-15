@@ -31,27 +31,18 @@ import os
 
 import pytest
 
-support = pytest.importorskip("cae_support", reason="needs a partcad with wrappers/cae_support.py")
+from conftest import NO_RECORD  # noqa: E402
 
-# This package's 'partcad:' floor is the release with PartCAD's shared verdicts
-# and its record writer; these tests need one too.
-needs_partcad = pytest.mark.skipif(
-    not (hasattr(support, "stress") and hasattr(support, "Record")),
-    reason="needs PartCAD's cae_support with its verdicts: install partcad 0.10.96 or later, or set PARTCAD_WRAPPERS",
-)
-# And the result record - its writer, and the reader PartCAD colours it with.
+# The scripts import PartCAD's half of a run as they load: without one, none of
+# them can be, and every test here is skipped, with the reason the ones that
+# need the record skip with ('conftest.py').
+support = pytest.importorskip("cae_support", reason=NO_RECORD)
 try:
+    # PartCAD's reader of a result. The tests that read one are marked
+    # 'record', and skip without it.
     import cae_result
-
-    _RESULT = hasattr(support, "Record") and hasattr(support.Record, "result")
 except ImportError:
     cae_result = None
-    _RESULT = False
-needs_result = pytest.mark.skipif(
-    not _RESULT,
-    reason="needs PartCAD's result record (record.Result, cae_result): install partcad 0.10.96 or later, "
-    "or set PARTCAD_WRAPPERS",
-)
 
 import cfd_elmer  # noqa: E402
 import dynamic_elmer  # noqa: E402
@@ -278,6 +269,7 @@ def test_an_inlet_pushes_in():
     assert "Noslip Wall BC = True" in sif
 
 
+@pytest.mark.record
 def test_nothing_held_is_said_rather_than_solved():
     for module in (fea_elmer, dynamic_elmer):
         result = module.process("/nonexistent.glb", {"boundary": []})
@@ -350,7 +342,7 @@ def _measured(result, label):
 
 
 @needs_elmer
-@needs_result
+@pytest.mark.record
 def test_the_cantilever_deflects_as_a_beam(tmp_path):
     """100 N on a 100x10x10 mm steel bar: PL^3/3EI = 0.2000 mm, and the root holds it with the 100 N."""
     result = fea_elmer.process(str(tmp_path / "c.glb"), _cantilever("fea", tmp_path))
@@ -375,7 +367,7 @@ def test_the_cantilever_deflects_as_a_beam(tmp_path):
 
 
 @needs_elmer
-@needs_result
+@pytest.mark.record
 def test_the_fixtures_hold_the_load_along_it_and_the_weight(tmp_path):
     """The reaction is the vector sum over the held nodes: it balances a load along its own direction plus the weight.
 
@@ -394,7 +386,7 @@ def test_the_fixtures_hold_the_load_along_it_and_the_weight(tmp_path):
 
 
 @needs_elmer
-@needs_result
+@pytest.mark.record
 def test_the_cantilever_rings_as_a_beam(tmp_path):
     """The first bending frequency: (1.875^2 / 2 pi L^2) sqrt(EI / rho A) = 815.4 Hz."""
     result = dynamic_elmer.process(str(tmp_path / "c.glb"), _cantilever("dynamic", tmp_path))
@@ -413,7 +405,7 @@ def test_the_cantilever_rings_as_a_beam(tmp_path):
 
 
 @needs_elmer
-@needs_result
+@pytest.mark.record
 def test_the_cantilever_warms_as_a_rod(tmp_path):
     """1 W through a 10x10 mm steel bar 100 mm long: P L / k A = 20 K over the root."""
     result = thermal_elmer.process(str(tmp_path / "c.glb"), _cantilever("thermal", tmp_path))
@@ -431,7 +423,7 @@ def test_the_cantilever_warms_as_a_rod(tmp_path):
 
 
 @needs_elmer
-@needs_result
+@pytest.mark.record
 def test_the_pipe_flows_as_hagen_poiseuille(tmp_path):
     """The example's bore of oil, 10x100 mm, driven by 5 mN: Q = F / 8 pi mu L * A = 1.5625 mL/s.
 
@@ -570,14 +562,14 @@ def test_a_reaction_with_nothing_to_sum_is_none():
         ({"max_displacement": 0.5}, 1.0e6, 0.6, "max_displacement"),
     ],
 )
-@needs_partcad
+@pytest.mark.record
 def test_every_stress_finding_of_a_threshold_names_it(request_, peak_stress, peak_displacement, limit):
     """What lets a part's own 'validation:' replace it: PartCAD does not fail a validated part over a 'limit'."""
     findings = fea_elmer._verdict(peak_stress, peak_displacement, request_)
     assert [finding["limit"] for finding in findings] == [limit]
 
 
-@needs_partcad
+@pytest.mark.record
 def test_a_port_that_covers_nothing_names_no_limit():
     """It says the answer cannot be trusted, which no validation replaces."""
     assert "limit" not in elmer.nothing_covered({"port": "hook"})
@@ -598,7 +590,7 @@ def test_the_frequencies_are_measured_lowest_first():
     assert dynamic_elmer._measurements([]) == {}
 
 
-@needs_partcad
+@pytest.mark.record
 def test_a_frequency_finding_names_its_limit():
     findings = dynamic_elmer._verdict([90.0, 400.0], {"min_frequency": 100})
     assert [finding["limit"] for finding in findings] == ["min_frequency"]
@@ -613,14 +605,14 @@ def test_the_temperatures_are_measured_in_celsius():
     assert all(type(value) is float for value in measured.values())
 
 
-@needs_partcad
+@pytest.mark.record
 def test_a_temperature_finding_names_its_limit():
     findings = thermal_elmer._verdict(90.0, {"max_temperature": 85})
     assert [finding["limit"] for finding in findings] == ["max_temperature"]
     assert thermal_elmer._verdict(80.0, {"max_temperature": 85}) == []
 
 
-@needs_partcad
+@pytest.mark.record
 def test_a_flow_threshold_s_finding_names_it_and_a_doubt_names_none():
     findings = cfd_elmer._verdict(
         "... ERROR:: ... did not converge",
@@ -721,7 +713,7 @@ _AS_IT_WROTE = [
 ]
 
 
-@needs_partcad
+@pytest.mark.record
 @pytest.mark.parametrize("verdict, written", _AS_IT_WROTE)
 def test_partcad_s_verdicts_say_what_this_package_did(verdict, written):
     findings = verdict()
@@ -730,7 +722,7 @@ def test_partcad_s_verdicts_say_what_this_package_did(verdict, written):
     assert all(finding["kind"] for finding in findings)
 
 
-@needs_partcad
+@pytest.mark.record
 @pytest.mark.parametrize(
     "verdict",
     [
@@ -750,7 +742,7 @@ def test_a_peak_that_is_not_a_number_cannot_be_judged(verdict):
     assert "limit" not in findings[0]
 
 
-@needs_partcad
+@pytest.mark.record
 def test_the_first_frequency_is_not_known_where_any_is_not_a_number():
     """A mode whose frequency is not a number may be the lowest, so the first frequency cannot be judged."""
     findings = dynamic_elmer._verdict([150.0, float("nan")], {"min_frequency": 100})
@@ -777,12 +769,12 @@ def test_the_reynolds_number_is_at_a_circle_of_the_outlets_area():
 class _Mesh:
     """What 'cae_support.mesh()' answers with, made by hand."""
 
-    def __init__(self, coordinates, groups):
+    def __init__(self, coordinates, groups, element_count=2):
         self.node_tags = list(range(1, len(coordinates) + 1))
         self.coordinates = coordinates
         self.groups = groups
         self.extent = 1.0
-        self.element_count = 2
+        self.element_count = element_count
 
 
 def test_a_pressure_is_averaged_over_an_end_by_area():
@@ -826,12 +818,19 @@ def _vtu(arrays):
 
 
 # What each analysis's ElmerSolver writes of the two tetrahedra. 'fea': the
-# displacement in metres, von Mises and the stress in pascals, and the nodal
-# forces in newtons (see 'LOADS'); held at nodes 0, 1 and 2.
+# displacement in metres, von Mises and the stress in pascals - the stress as
+# StressSolve writes it, six scalars, one per component, never one array of
+# six ('samples/fea' is what a real run wrote) - and the nodal forces in
+# newtons (see 'LOADS'); held at nodes 0, 1 and 2.
 FEA = {
     "displacement": [(0, 0, 0), (0, 0, -1e-4), (0, 0, -2e-4), (0, 0, -3e-4), (1e-4, 0, -4e-4)],
     "vonmises": [(5e7,), (4e7,), (3e7,), (2e7,), (1e7,)],
-    "stress": [(1e7 * n, 2e6, 0.0, 3e6, 0.0, 1e6) for n in range(5, 0, -1)],
+    "stress_xx": [(1e7 * n,) for n in range(5, 0, -1)],
+    "stress_yy": [(2e6,)] * 5,
+    "stress_zz": [(0.0,)] * 5,
+    "stress_xy": [(3e6,)] * 5,
+    "stress_yz": [(0.0,)] * 5,
+    "stress_xz": [(1e6,)] * 5,
     "displacement loads": LOADS,
 }
 
@@ -884,22 +883,33 @@ def stand_in(monkeypatch, tmp_path):
     # PartCAD writes the model from the result; this package draws nothing.
     monkeypatch.setattr(support, "write_glb", drawn)
 
-    def run(module, request, arrays=None, log=EIGEN_LOG, keep=True):
-        text = _vtu(arrays or ARRAYS[module])
+    def run(module, request, arrays=None, log=EIGEN_LOG, keep=True, sample=None):
+        if sample is None:
+            text = _vtu(arrays or ARRAYS[module])
+        else:
+            # What a real run wrote ('samples'): its result file and its log.
+            text, log = _sample(sample, "result_t0001.vtu"), _sample(sample, "log.ElmerSolver")
         source = tmp_path / "result.vtu"
         source.write_text(text)
-        points = elmer.read_vtu(str(source))[0]
+        points, cells = elmer.read_vtu(str(source))[:2]
+        if sample is None:
+            # The inlet is the triangle of nodes 0, 1, 2, the outlet that of 1, 2, 3.
+            mesh = _Mesh(points, {"inlet0": [[1, 2, 3]], "outlet0": [[2, 3, 4]]})
+        else:
+            # The pipe's ends, which the run's mesh grouped: the surface of its
+            # result at either end, 10 mm either side of the middle.
+            mesh = _Mesh(
+                points,
+                {"inlet0": _end(points, cells, -0.01), "outlet0": _end(points, cells, 0.01)},
+                element_count=sum(len(members) for kind, members in cells.items() if kind in elmer.CORNERS),
+            )
 
         def mesh_part(request, groups, work, order, rest=None):
             with open(os.path.join(work, elmer.MSH), "w") as f:
                 f.write("$MeshFormat\n4.1 0 8\n$EndMeshFormat\n")
             with open(os.path.join(work, elmer.GRID_LOG), "w") as f:
                 f.write("ElmerGrid: all done\n")
-            return (
-                # The inlet is the triangle of nodes 0, 1, 2, the outlet that of 1, 2, 3.
-                _Mesh(points, {"inlet0": [[1, 2, 3]], "outlet0": [[2, 3, 4]]}),
-                {name: number for number, name in enumerate(groups, start=1)},
-            )
+            return mesh, {name: number for number, name in enumerate(groups, start=1)}
 
         def solve(work, sif):
             with open(os.path.join(work, elmer.SIF), "w") as f:
@@ -925,6 +935,66 @@ def _face(index):
     return {"faces": [{"index": index}], "area": 100.0}
 
 
+# --------------------------------------------------------------------------- #
+# What real runs wrote                                                        #
+# --------------------------------------------------------------------------- #
+#
+# 'samples/<analysis>' is what one run of this package wrote, through 'pc', in
+# its image: the result file, the solver's log and its input file, exported
+# with 'pc cae export -t vtu|log|sif'. The part is small so that the files are:
+# a 20 x 4 x 4 mm steel cantilever, held at one end and pulled down by 100 N
+# at the other ('fea'), left to ring ('dynamic', two modes), held at 20 C and
+# heated by 1 W ('thermal'); and a light oil (900 kg/m^3, 0.1 Pa s) pushed
+# through a 4 mm bore 20 mm long by 5 mN ('cfd'). Each mesh is coarse
+# ('mesh_size' 0.5, and 0.35 for the pipe). What 'pc' said of each run is in
+# 'REAL', and the stand-in, run on these files, has to say the same.
+
+SAMPLES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples")
+
+
+def _sample(analysis, name):
+    with open(os.path.join(SAMPLES, analysis, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _end(points, cells, z):
+    """The surface triangles of a result with every corner at height 'z', in metres: as node tags, from 1."""
+    return [
+        [k + 1 for k in triangle]
+        for triangle in elmer.surface(points, cells)
+        if all(abs(points[k][2] - z) < 1e-9 for k in triangle)
+    ]
+
+
+# What each real run was asked, as PartCAD asks it.
+_END = 4.0 * math.pi  # mm^2: a 4 mm bore
+REAL_REQUESTS = {
+    "fea": {"boundary": [dict(_face(0), fix=True, area=16.0), dict(_face(1), load=100.0, area=16.0)]},
+    "dynamic": {"boundary": [dict(_face(0), fix=True, area=16.0)], "modes": 2},
+    "thermal": {"boundary": [dict(_face(0), temperature=20.0, area=16.0), dict(_face(1), heat=1.0, area=16.0)]},
+    "cfd": {
+        "boundary": [
+            {"faces": [{"index": 0, "normal": [0, 0, -1]}], "area": _END, "load": 0.005},
+            {"faces": [{"index": 1, "normal": [0, 0, 1]}], "area": _END, "outlet": True, "load": 0.0},
+        ],
+        "density": 900.0,
+        "viscosity": 0.1,
+    },
+}
+
+# What 'pc' said of each, to the digits it said them.
+REAL = {
+    "fea": "Peak von Mises stress 171.9 MPa (103% of the allowable 167 MPa), peak displacement 0.06363 mm, "
+    "over 140 elements",
+    "dynamic": "Natural frequencies 8032.7, 8039 Hz, over 140 elements",
+    "thermal": "Temperature from 20 C to 45 C, 1 W put in, over 140 elements",
+    "cfd": "Flow rate 4.493e-07 m^3/s (0.02696 L/min), mean outlet speed 0.03576 m/s, peak speed 0.1232 m/s, "
+    "Reynolds number 1.29, driven by 397.9 Pa, over 198 elements",
+}
+
+_REAL_MODULES = {"fea": fea_elmer, "dynamic": dynamic_elmer, "thermal": thermal_elmer, "cfd": cfd_elmer}
+
+
 # What each analysis is asked: held, loaded, heated, driven.
 REQUESTS = {
     fea_elmer: {"boundary": [dict(_face(0), fix=True), dict(_face(1), load=6.0)]},
@@ -945,7 +1015,7 @@ def _loaded(record):
     return cae_result.load((record / "result.glb").read_bytes())
 
 
-@needs_result
+@pytest.mark.record
 @pytest.mark.parametrize(
     "module, measured",
     [
@@ -964,7 +1034,7 @@ def test_every_analysis_measures_and_says_its_summary_as_a_note(stand_in, module
     assert len(result["notes"]) == 1 and not result.get("warnings")
 
 
-@needs_result
+@pytest.mark.record
 def test_the_flow_measurements_are_of_the_outlets_and_the_ends(stand_in):
     result, _record = stand_in(cfd_elmer, REQUESTS[cfd_elmer])
     assert result["success"], result.get("exception")
@@ -985,7 +1055,7 @@ def test_the_flow_measurements_are_of_the_outlets_and_the_ends(stand_in):
 # --------------------------------------------------------------------------- #
 
 
-@needs_result
+@pytest.mark.record
 @pytest.mark.parametrize("module", [fea_elmer, dynamic_elmer, thermal_elmer, cfd_elmer])
 def test_a_run_keeps_what_elmer_read_and_wrote_by_type(stand_in, module):
     """Each file as it was written, copied out of the working directory before it went."""
@@ -1017,14 +1087,14 @@ def test_what_a_run_keeps_is_what_partcad_yaml_declares():
             assert said["desc"], (analysis, kind)
 
 
-@needs_partcad
+@pytest.mark.record
 def test_without_a_record_nothing_is_kept(tmp_path):
     """Run outside PartCAD with nothing to hand over: the run is as it was."""
     (tmp_path / elmer.SIF).write_text("Header\nEnd\n")
     assert elmer.keep({}, str(tmp_path)) == []
 
 
-@needs_result
+@pytest.mark.record
 def test_a_result_is_refused_without_a_record_to_write_it_into(stand_in, tmp_path):
     """A PartCAD that hands no record is one that does not colour a result: the run says it needs a newer one."""
     with pytest.raises(support.ToolFailed, match="no record to write its result into"):
@@ -1035,11 +1105,21 @@ def test_a_result_is_refused_without_a_record_to_write_it_into(stand_in, tmp_pat
         assert "no record to write its result into" in answer["exception"], module.__name__
 
 
-def test_partcad_floor_is_the_release_with_the_result_record_and_shared_verdicts():
+def test_partcad_floor_is_one_lower_bound_set_when_partcad_s_change_is_released():
+    """The release with what this needs is the one PartCAD's change is merged as, and is set then, as the last step.
+
+    Until then the floor is one a checkout of that change satisfies, and no
+    number here pins it: a number in a test is one more place to forget.
+    """
+    import re
+
     import yaml
 
-    declared = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "partcad.yaml")))
-    assert declared["partcad"] == ">=0.10.96"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "partcad.yaml"), encoding="utf-8") as f:
+        text = f.read()
+    assert re.fullmatch(r">=\d+\.\d+\.\d+", yaml.safe_load(text)["partcad"])
+    said = " ".join(line.lstrip("# ") for line in text[: text.index("\npartcad:")].splitlines()[-8:])
+    assert "set when PartCAD's change is released" in " ".join(said.split())
 
 
 def _vtu_numbers(loaded, name):
@@ -1049,7 +1129,7 @@ def _vtu_numbers(loaded, name):
     return [float(v) for v in found[found.index(">") + 1 : found.index("</DataArray>")].split()]
 
 
-@needs_result
+@pytest.mark.record
 def test_fea_hands_over_every_array_in_mpa_mm_and_newtons(stand_in):
     result, record = stand_in(fea_elmer, dict(REQUESTS[fea_elmer], max_displacement=1.0))
     assert result["success"], result.get("exception")
@@ -1075,7 +1155,7 @@ def test_fea_hands_over_every_array_in_mpa_mm_and_newtons(stand_in):
     assert loaded.corners == 4 and list(loaded.cells) == [0, 1, 2, 3, 1, 2, 3, 4]
 
 
-@needs_result
+@pytest.mark.record
 def test_fea_s_limits_are_the_allowable_stress_and_the_movement_allowed_with_their_peaks(stand_in):
     request = dict(REQUESTS[fea_elmer], yield_strength=2.5e8, safety_factor=1.5, max_displacement=0.3)
     result, record = stand_in(fea_elmer, request)
@@ -1097,7 +1177,7 @@ def test_fea_s_limits_are_the_allowable_stress_and_the_movement_allowed_with_the
     assert finding["limit"] == "max_displacement" and finding["at"] == moved["at"]
 
 
-@needs_result
+@pytest.mark.record
 def test_every_mode_is_a_step_with_its_frequency_and_its_shape(stand_in):
     """Lowest first, whatever Elmer numbered them: step 1 is Elmer's mode 2, at 100 Hz."""
     result, record = stand_in(dynamic_elmer, dict(REQUESTS[dynamic_elmer], min_frequency=150))
@@ -1123,16 +1203,64 @@ def test_every_mode_is_a_step_with_its_frequency_and_its_shape(stand_in):
     assert cae_result.describe_step(loaded, 2) == "Mode 2, 200 Hz"
     # A shape PartCAD deforms the part by: a length.
     assert cae_result.displacement_of(loaded, 3)[0]["name"] == "displacement"
-    # The lowest frequency allowed, against the first: a floor, which this one misses.
+    # The lowest frequency allowed, against the first: a limit of the run, not of
+    # a field - no colour shows a frequency - and a floor, which this one misses.
     (limit,) = loaded.limits
-    assert (limit["field"], limit["unit"], limit["name"]) == ("frequency", "Hz", "lowest frequency allowed")
-    assert (limit["threshold"], limit["held"]) == (150.0, False)
+    assert "field" not in limit
+    assert (limit["of"], limit["quantity"], limit["unit"]) == ("run", "first natural frequency", "Hz")
+    assert (limit["bound"], limit["threshold"], limit["held"]) == ("lower", 150.0, False)
+    assert limit["name"] == "lowest frequency allowed"
     assert limit["peak"] == pytest.approx(100.0)
     # The solver's variable holds one of the modes again: not said, not handed over twice.
     assert result["notes"] == ["Natural frequencies 100, 200, 300 Hz, over 2 elements"]
 
 
-@needs_result
+@pytest.mark.record
+def test_the_lowest_frequency_allowed_is_said_as_a_floor_even_where_the_first_is_at_it(stand_in):
+    """A first frequency exactly at 'min_frequency' holds it, as a floor - which this package has to say.
+
+    Unsaid, a limit is a ceiling, and a ceiling holds there too: only the bound
+    it is written with tells a reader "at least 100 Hz" from "at most 100 Hz".
+    """
+    # What the package works out of the log's first eigenvalue, to the last bit.
+    first = math.sqrt(float("%.6E" % ((2 * math.pi * 100.0) ** 2))) / (2.0 * math.pi)
+    result, record = stand_in(dynamic_elmer, dict(REQUESTS[dynamic_elmer], min_frequency=first))
+    assert result["success"], result.get("exception")
+    (limit,) = _loaded(record).limits
+    assert (limit["of"], limit["bound"], limit["held"]) == ("run", "lower", True)
+    assert limit["peak"] == limit["threshold"] == first
+    assert not result["findings"]
+
+
+@pytest.mark.record
+@pytest.mark.parametrize(
+    "module, limits, named",
+    [
+        # A null limit used to reach PartCAD's verdicts, which take it to mean
+        # none: 'yield_strength: null' judged nothing, silently.
+        (fea_elmer, {"yield_strength": None}, "'yield_strength' is None, which is not a number"),
+        (fea_elmer, {"safety_factor": None}, "'safety_factor' is None, which is not a number"),
+        (fea_elmer, {"safety_factor": 0}, "'safety_factor' is 0, which is not a number above 0"),
+        (fea_elmer, {"max_displacement": "a little"}, "'max_displacement' is 'a little', which is not a number"),
+        (dynamic_elmer, {"min_frequency": "nan"}, "'min_frequency' is 'nan', which is not a number"),
+        (thermal_elmer, {"max_temperature": "hot"}, "'max_temperature' is 'hot', which is not a number"),
+        (cfd_elmer, {"max_velocity": float("inf")}, "'max_velocity' is inf, which is not a finite number"),
+        (cfd_elmer, {"min_flow_rate": True}, "'min_flow_rate' is True, which is not a number"),
+    ],
+)
+def test_a_limit_that_is_no_number_is_refused_before_anything_is_meshed(monkeypatch, module, limits, named):
+    """PartCAD's one conversion of a run's limits ('cae_support.numbers'), before the mesh: a sentence, not a pass."""
+
+    def meshed(*args, **kwargs):
+        raise AssertionError("meshed a part whose limits were refused")
+
+    monkeypatch.setattr(elmer, "mesh_part", meshed)
+    result = module.process("/nonexistent.glb", dict(REQUESTS[module], **limits))
+    assert result["success"] is False
+    assert result["exception"].startswith(named), result["exception"]
+
+
+@pytest.mark.record
 def test_a_mode_whose_frequency_is_not_a_number_is_left_out_and_said(stand_in):
     log = EIGEN_LOG.replace(EIGEN_LOG.splitlines()[4].split()[2], "NaN")
     result, record = stand_in(dynamic_elmer, REQUESTS[dynamic_elmer], log=log)
@@ -1145,7 +1273,7 @@ def test_a_mode_whose_frequency_is_not_a_number_is_left_out_and_said(stand_in):
     assert [f["severity"] for f in result["findings"]] == ["error"]
 
 
-@needs_result
+@pytest.mark.record
 def test_thermal_hands_over_the_temperature_in_celsius_with_its_limit(stand_in):
     result, record = stand_in(thermal_elmer, dict(REQUESTS[thermal_elmer], max_temperature=4.5))
     assert result["success"], result.get("exception")
@@ -1162,7 +1290,7 @@ def test_thermal_hands_over_the_temperature_in_celsius_with_its_limit(stand_in):
     assert [f["limit"] for f in result["findings"]] == ["max_temperature"]
 
 
-@needs_result
+@pytest.mark.record
 def test_cfd_hands_over_the_velocity_and_a_relative_pressure_with_their_limits(stand_in):
     request = dict(REQUESTS[cfd_elmer], max_velocity=2.0, min_flow_rate=0.25)
     result, record = stand_in(cfd_elmer, request)
@@ -1181,13 +1309,19 @@ def test_cfd_hands_over_the_velocity_and_a_relative_pressure_with_their_limits(s
     assert (speed["field"], speed["unit"], speed["name"]) == ("velocity", "m/s", "speed allowed")
     assert (speed["threshold"], speed["peak"], speed["held"]) == (2.0, 3.0, False)
     assert speed["at"] == [1000.0, 1000.0, 1000.0]
-    # A floor, which the flow of 0.5 m^3/s holds.
-    assert (flow["field"], flow["unit"], flow["name"]) == ("flow_rate", "m^3/s", "lowest flow rate allowed")
-    assert (flow["threshold"], flow["held"]) == (0.25, True)
+    # Over every node, where a wall holds the fluid still: never on the surface
+    # drawn, and the legend says where it is instead.
+    assert speed["where"] == "inside the flow"
+    # Of the run, not of a field - no colour shows a flow rate - and a floor,
+    # which the flow of 0.5 m^3/s holds.
+    assert "field" not in flow
+    assert (flow["of"], flow["quantity"], flow["unit"]) == ("run", "flow rate", "m^3/s")
+    assert (flow["bound"], flow["threshold"], flow["held"]) == ("lower", 0.25, True)
+    assert flow["name"] == "lowest flow rate allowed"
     assert flow["peak"] == pytest.approx(0.5)
 
 
-@needs_result
+@pytest.mark.record
 def test_a_field_with_a_value_that_is_not_finite_is_left_out_and_said(stand_in):
     """What a run that diverged at one node reads back: Elmer's NaN there - not drawn, and not judged."""
     arrays = dict(FEA, vonmises=[(5e7,), (float("nan"),), (3e7,), (2e7,), (1e7,)])
@@ -1204,7 +1338,7 @@ def test_a_field_with_a_value_that_is_not_finite_is_left_out_and_said(stand_in):
     assert "cannot be judged" in result["findings"][0]["message"]
 
 
-@needs_result
+@pytest.mark.record
 def test_an_array_this_package_does_not_know_is_handed_over_as_elmer_wrote_it(stand_in):
     arrays = dict(THERMAL, **{"temperature flux": [(0, 0, 1)] * 5, "odd one": [(1, 2)] * 5})
     result, record = stand_in(thermal_elmer, REQUESTS[thermal_elmer], arrays=arrays)
@@ -1239,3 +1373,71 @@ def test_a_volume_of_mixed_cells_is_handed_over_as_its_surface():
     assert elmer.volume({10: [[0, 1, 2, 3]], 5: [[0, 1, 2]]}) == ([0, 1, 2, 3], 4)
     assert elmer.volume({24: [list(range(10))]}) == ([0, 1, 2, 3], 4)
     assert elmer.volume({10: [[0, 1, 2, 3]], 13: [[0, 1, 2, 3, 4, 5]]}) == (None, None)
+
+
+# --------------------------------------------------------------------------- #
+# What real runs wrote, read as a run reads it                                #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.record
+@pytest.mark.parametrize("analysis", sorted(REAL))
+def test_what_a_real_run_wrote_is_read_into_what_pc_said_of_it(stand_in, analysis):
+    """Elmer's own files ('samples'), through this package as a run reads them: the very line 'pc' printed."""
+    result, record = stand_in(_REAL_MODULES[analysis], REAL_REQUESTS[analysis], sample=analysis)
+    assert result["success"], result.get("exception")
+    assert result["notes"][0] == REAL[analysis]
+    loaded = _loaded(record)
+    assert not loaded.problems
+
+
+@pytest.mark.record
+def test_a_real_run_s_stress_is_one_tensor_whose_von_mises_is_elmer_s(stand_in):
+    """StressSolve writes the stress as six scalars; they go over as one tensor, in the order its von Mises needs.
+
+    Elmer works its 'vonmises' out of the same six at every node, so a tensor
+    put together in another order - a shear where a normal stress belongs - is
+    one whose von Mises is not Elmer's.
+    """
+    result, record = stand_in(fea_elmer, REAL_REQUESTS["fea"], sample="fea")
+    assert result["success"], result.get("exception")
+    loaded = _loaded(record)
+    assert not [name for name in loaded.fields if name.startswith("stress_")]
+    stress = loaded.field("stress")
+    assert (stress["unit"], stress["kind"]) == ("MPa", "tensor")
+    components = _vtu_numbers(loaded, "stress")
+    tensors = [components[k : k + 6] for k in range(0, len(components), 6)]
+    elmer_s = cae_result.scalars(loaded, "von_mises", 0)
+    assert len(tensors) == len(elmer_s) > 100
+    ours = [
+        math.sqrt(0.5 * ((xx - yy) ** 2 + (yy - zz) ** 2 + (zz - xx) ** 2) + 3.0 * (xy**2 + yz**2 + zx**2))
+        for xx, yy, zz, xy, yz, zx in tensors
+    ]
+    assert ours == pytest.approx(elmer_s, rel=1e-4, abs=1e-3)
+    # And the run balances: what the held end carries is the 100 N it was pulled with.
+    assert result["measurements"]["reaction"] == pytest.approx(100.0, rel=0.01)
+
+
+@pytest.mark.record
+def test_a_real_run_s_numbers_are_the_closed_forms_where_the_mesh_allows(stand_in):
+    """The small runs against their textbook answers: exact for the heat, near for the beam."""
+    thermal, _ = stand_in(thermal_elmer, REAL_REQUESTS["thermal"], sample="thermal")
+    # 1 W through 20 mm of steel 4 mm square: 1 * 0.02 / (50 * 16e-6) = 25 K.
+    assert thermal["measurements"]["peak_temperature"] - thermal["measurements"]["min_temperature"] == pytest.approx(
+        25.0, rel=1e-3
+    )
+
+
+def test_five_of_the_six_stress_components_are_no_tensor_and_are_said():
+    fields = {name: values for name, values in FEA.items() if name != "stress_xz"}
+    notes = []
+    combined = elmer.tensors(fields, notes)
+    assert "stress" not in combined and "stress_xx" in combined
+    assert notes == ["Elmer wrote 5 of the six components of the stress, which are no tensor: handed over as written"]
+
+
+def test_each_mode_s_six_stress_components_are_one_tensor_of_that_mode():
+    fields = {"%s EigenMode2" % name: values for name, values in FEA.items() if name.startswith("stress_")}
+    combined = elmer.tensors(fields)
+    assert sorted(combined) == ["stress EigenMode2"]
+    assert combined["stress EigenMode2"][0] == (5e7, 2e6, 0.0, 3e6, 0.0, 1e6)

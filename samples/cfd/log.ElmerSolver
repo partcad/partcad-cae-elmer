@@ -1,0 +1,312 @@
+ELMER SOLVER (v 26.2) STARTED AT: 2026/12/15 22:02:37
+ParCommInit: Initialize #PEs: 1
+MAIN: OMP_NUM_THREADS not set. Using only 1 thread per task.
+MAIN: 
+MAIN: =============================================================
+MAIN: ElmerSolver finite element software, Welcome!
+MAIN: This program is free software licensed under (L)GPL
+MAIN: Copyright 1st April 1995 - , CSC - IT Center for Science Ltd.
+MAIN: Webpage http://www.csc.fi/elmer, Email elmeradm@csc.fi
+MAIN: Version: 26.2-unknown (Rev: a19504a, Compiled: 2026-10-12)
+MAIN:  Running one task without MPI parallelization.
+MAIN:  Running with just one thread per task.
+MAIN: =============================================================
+MAIN: 
+MAIN: 
+MAIN: -------------------------------------
+MAIN: Reading Model: case.sif
+LoadInputFile: Scanning input file: case.sif
+LoadInputFile: Scanning only size info
+LoadInputFile: First time visiting
+LoadInputFile: Reading base load of sif file
+LoadInputFile: Loading input file: case.sif
+LoadInputFile: Reading base load of sif file
+LoadInputFile: Number of BCs: 3
+LoadInputFile: Number of Body Forces: 1
+WARNING:: LoadInputFile: Entry missing for: Body Force 1
+LoadInputFile: Number of Initial Conditions: 0
+LoadInputFile: Number of Materials: 1
+LoadInputFile: Number of Equations: 1
+LoadInputFile: Number of Solvers: 2
+LoadInputFile: Number of Bodies: 1
+Loading user function library: [FlowSolve]...[FlowSolver_Init0]
+Loading user function library: [FlowSolve]...[FlowSolver_Init0]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init0]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init0]
+LoadMesh: Loading serial mesh!
+ElmerMeshReader: Performing step: 1
+ElmerMeshReader: Base mesh name: ./mesh
+ReadHeaderFile: Reading header info from file: ./mesh/mesh.header
+InitializeMesh: Number of nodes in mesh: 86
+InitializeMesh: Number of bulk elements in mesh: 198
+InitializeMesh: Number of boundary elements in mesh: 164
+InitializeMesh: Initial number of max element nodes: 4
+ElmerMeshReader: Performing step: 2
+ReadNodesFile: Reading nodes from file: ./mesh/mesh.nodes
+SetMeshDimension: Dimension of mesh is: 3
+SetMeshDimension: Max dimension of mesh is: 3
+ElmerMeshReader: Performing step: 3
+ReadElementsFile: Reading bulk elements from file: ./mesh/mesh.elements
+ElmerMeshReader: Performing step: 4
+ReadBoundaryFile: Reading boundary elements from file: ./mesh/mesh.boundary
+PermuteNodeNumbering: Performing node mapping
+MapBodiesAndBCs: Remapping bodies
+MapBodiesAndBCs: Minimum initial body index: 1
+MapBodiesAndBCs: Maximum initial body index: 1
+MapBodiesAndBCs: Remapping boundaries
+MapBodiesAndBCs: Minimum initial boundary index: 1
+MapBodiesAndBCs: Maximum initial boundary index: 3
+ElmerMeshReader: Performing step: 5
+ElmerMeshReader: Performing step: 6
+LoadMesh: Loading mesh done
+LoadMesh: Preparing mesh done
+LoadMesh: Elapsed REAL time:     0.0006 (s)
+MeshStabParams: Computing stabilization parameters
+MeshStabParams: Elapsed REAL time:     0.0000 (s)
+MAIN: -------------------------------------
+AddMeshCoordinates: Setting mesh coordinates and time
+AddSolvers: Setting up 2 solvers
+AddSolvers: Setting up solver 1: navier-stokes
+AddEquationBasics: Setting up keywords internally for legacy solver: navier-stokes
+AddEquationBasics: Using procedure: FlowSolve FlowSolver
+AddEquationBasics: Setting up solver: navier-stokes
+Loading user function library: [FlowSolve]...[FlowSolver_Init]
+Loading user function library: [FlowSolve]...[FlowSolver_bulk]
+Loading user function library: [FlowSolve]...[FlowSolver_bulk]
+Loading user function library: [FlowSolve]...[FlowSolver]
+AddEquationBasics: Creating standard variable: flow solution[velocity:3 pressure:1]
+OptimizeBandwidth: ---------------------------------------------------------
+OptimizeBandwidth: Computing matrix structure for: navier-stokes
+OptimizeBandwidth: Initial bandwidth for navier-stokes: 85
+OptimizeBandwidth: Optimized bandwidth for navier-stokes: 14
+OptimizeBandwidth: ---------------------------------------------------------
+AddSolvers: Setting up solver 2: resultoutput
+AddEquationBasics: Using procedure: ResultOutputSolve ResultOutputSolver
+AddEquationBasics: Setting up solver: resultoutput
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Init]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_bulk]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_bulk]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver]
+AddTimeEtc: Setting time and other global variables
+MAIN: Random seed initialized to: 314159265
+SetInitialConditions: Setting up initial conditions (if any)
+MAIN: Number of timesteps to be saved: 1
+MAIN: 
+MAIN: -------------------------------------
+MAIN:  Steady state iteration:            1
+MAIN: -------------------------------------
+MAIN: 
+SingleSolver: Attempting to call solver: 1
+SingleSolver: Solver Equation string is: navier-stokes
+FlowSolver: Solving the Navier-Stokes equations
+DefaultStart: Starting solver: navier-stokes
+FlowSolve: Enforcing relative pressure relaxation
+FlowSolve: 
+FlowSolve: 
+FlowSolve: -------------------------------------
+FlowSolve:  NAVIER-STOKES ITERATION           1
+FlowSolve: -------------------------------------
+FlowSolve: 
+FlowSolve: Starting Assembly...
+CheckNormalTangentialBoundary: Number of normal-tangential dofs: 16
+AverageBoundaryNormals: Setting boundary normals for n-t conditions
+FlowSolve: Assembly:
+FlowSolve: Assembly done
+DefUtils::DefaultDirichletBCs: Setting Dirichlet boundary conditions
+EnforceDirichletConditions: Enforcing total of 236 Dirichlet conditions.
+EnforceDirichletConditions: Applying Dirichlet conditions using scaled diagonal
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+EnforceDirichletConditions: Dirichlet conditions enforced for dofs: 236
+FlowSolve: Dirichlet conditions done
+DefaultSolve: Solving linear system with default routines
+SolveSystem: Solving linear system
+SolveLinearSystem: Assuming real valued linear system
+SolveLinearSystem: Assuming serial linear system
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+SolveLinearSystem: Linear System Preconditioning: ilu1
+Prec0-ilu1: Elapsed REAL time:     0.0000 (s)
+SolveLinearSystem: Serial linear System Solver: iterative
+IterSolver: Using iterative method: bicgstabl
+CRS_IncompleteLU: ILU(1) (Real), Performing Factorization:
+CRS_IncompleteLU: Allocated LU matrix of size: 18624
+CRS_IncompleteLU: ILU(1) (Real), NOF nonzeros:     18625
+CRS_IncompleteLU: ILU(1) (Real), filling (%) :       142
+CRS_IncompleteLU: ILU(1) (Real), Factorization time (s):     0.00
+Prec-ilu1: Elapsed REAL time:     0.0007 (s)
+       1 0.3716E-08 0.3716E-08
+BiCGStabl:        2 0.5048E-11 0.5048E-11
+ComputeNorm: Computing norm of solution
+ComputeChange: NS (ITER=1) (NRM,RELC): ( 0.13440862E-01  2.0000000     ) :: navier-stokes
+FlowSolve: iter:    1 Assembly: (s)    0.02    0.02
+FlowSolve: iter:    1 Solve:    (s)    0.00    0.00
+FlowSolve:  Result Norm     :    1.3440861521348445E-002
+FlowSolve:  Relative Change :    2.0000000000000000
+FlowSolve: 
+FlowSolve: 
+FlowSolve: -------------------------------------
+FlowSolve:  NAVIER-STOKES ITERATION           2
+FlowSolve: -------------------------------------
+FlowSolve: 
+FlowSolve: Starting Assembly...
+CheckNormalTangentialBoundary: Number of normal-tangential dofs: 16
+AverageBoundaryNormals: Setting boundary normals for n-t conditions
+FlowSolve: Assembly:
+FlowSolve: Assembly done
+DefUtils::DefaultDirichletBCs: Setting Dirichlet boundary conditions
+EnforceDirichletConditions: Enforcing total of 236 Dirichlet conditions.
+EnforceDirichletConditions: Applying Dirichlet conditions using scaled diagonal
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+EnforceDirichletConditions: Dirichlet conditions enforced for dofs: 236
+FlowSolve: Dirichlet conditions done
+DefaultSolve: Solving linear system with default routines
+SolveSystem: Solving linear system
+SolveLinearSystem: Assuming real valued linear system
+SolveLinearSystem: Assuming serial linear system
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+SolveLinearSystem: Linear System Preconditioning: ilu1
+Prec0-ilu1: Elapsed REAL time:     0.0000 (s)
+SolveLinearSystem: Serial linear System Solver: iterative
+IterSolver: Using iterative method: bicgstabl
+CRS_IncompleteLU: ILU(1) (Real), Performing Factorization:
+CRS_IncompleteLU: ILU(1) (Real), NOF nonzeros:     18625
+CRS_IncompleteLU: ILU(1) (Real), filling (%) :       142
+CRS_IncompleteLU: ILU(1) (Real), Factorization time (s):     0.00
+Prec-ilu1: Elapsed REAL time:     0.0002 (s)
+       1 0.1053E-09 0.1053E-09
+BiCGStabl:        2 0.1057E-10 0.1057E-10
+ComputeNorm: Computing norm of solution
+ComputeChange: NS (ITER=2) (NRM,RELC): ( 0.13430154E-01 0.79694249E-03 ) :: navier-stokes
+FlowSolve: iter:    2 Assembly: (s)    0.02    0.04
+FlowSolve: iter:    2 Solve:    (s)    0.00    0.00
+FlowSolve:  Result Norm     :    1.3430154194234123E-002
+FlowSolve:  Relative Change :    7.9694249206314590E-004
+FlowSolve: 
+FlowSolve: 
+FlowSolve: -------------------------------------
+FlowSolve:  NAVIER-STOKES ITERATION           3
+FlowSolve: -------------------------------------
+FlowSolve: 
+FlowSolve: Starting Assembly...
+CheckNormalTangentialBoundary: Number of normal-tangential dofs: 16
+AverageBoundaryNormals: Setting boundary normals for n-t conditions
+FlowSolve: Assembly:
+FlowSolve: Assembly done
+DefUtils::DefaultDirichletBCs: Setting Dirichlet boundary conditions
+EnforceDirichletConditions: Enforcing total of 236 Dirichlet conditions.
+EnforceDirichletConditions: Applying Dirichlet conditions using scaled diagonal
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+EnforceDirichletConditions: Dirichlet conditions enforced for dofs: 236
+FlowSolve: Dirichlet conditions done
+DefaultSolve: Solving linear system with default routines
+SolveSystem: Solving linear system
+SolveLinearSystem: Assuming real valued linear system
+SolveLinearSystem: Assuming serial linear system
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+SolveLinearSystem: Linear System Preconditioning: ilu1
+Prec0-ilu1: Elapsed REAL time:     0.0000 (s)
+SolveLinearSystem: Serial linear System Solver: iterative
+IterSolver: Using iterative method: bicgstabl
+CRS_IncompleteLU: ILU(1) (Real), Performing Factorization:
+CRS_IncompleteLU: ILU(1) (Real), NOF nonzeros:     18625
+CRS_IncompleteLU: ILU(1) (Real), filling (%) :       142
+CRS_IncompleteLU: ILU(1) (Real), Factorization time (s):     0.01
+Prec-ilu1: Elapsed REAL time:     0.0002 (s)
+       1 0.9954E-13 0.9954E-13
+BiCGStabl:        1 0.9954E-13 0.9954E-13
+ComputeNorm: Computing norm of solution
+ComputeChange: NS (ITER=3) (NRM,RELC): ( 0.13430109E-01 0.33470136E-05 ) :: navier-stokes
+FlowSolve: iter:    3 Assembly: (s)    0.01    0.05
+FlowSolve: iter:    3 Solve:    (s)    0.01    0.01
+FlowSolve:  Result Norm     :    1.3430109243400391E-002
+FlowSolve:  Relative Change :    3.3470136163549023E-006
+FlowSolve: 
+FlowSolve: 
+FlowSolve: -------------------------------------
+FlowSolve:  NAVIER-STOKES ITERATION           4
+FlowSolve: -------------------------------------
+FlowSolve: 
+FlowSolve: Starting Assembly...
+CheckNormalTangentialBoundary: Number of normal-tangential dofs: 16
+AverageBoundaryNormals: Setting boundary normals for n-t conditions
+FlowSolve: Assembly:
+FlowSolve: Assembly done
+DefUtils::DefaultDirichletBCs: Setting Dirichlet boundary conditions
+EnforceDirichletConditions: Enforcing total of 236 Dirichlet conditions.
+EnforceDirichletConditions: Applying Dirichlet conditions using scaled diagonal
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+EnforceDirichletConditions: Dirichlet conditions enforced for dofs: 236
+FlowSolve: Dirichlet conditions done
+DefaultSolve: Solving linear system with default routines
+SolveSystem: Solving linear system
+SolveLinearSystem: Assuming real valued linear system
+SolveLinearSystem: Assuming serial linear system
+ScaleLinearSystem: Creating > DiagScaling < vector of size 344
+SolveLinearSystem: Linear System Preconditioning: ilu1
+Prec0-ilu1: Elapsed REAL time:     0.0000 (s)
+SolveLinearSystem: Serial linear System Solver: iterative
+IterSolver: Using iterative method: bicgstabl
+CRS_IncompleteLU: ILU(1) (Real), Performing Factorization:
+CRS_IncompleteLU: ILU(1) (Real), NOF nonzeros:     18625
+CRS_IncompleteLU: ILU(1) (Real), filling (%) :       142
+CRS_IncompleteLU: ILU(1) (Real), Factorization time (s):     0.00
+Prec-ilu1: Elapsed REAL time:     0.0002 (s)
+BiCGStabl:        1 0.1913E-10 0.1913E-10
+ComputeNorm: Computing norm of solution
+ComputeChange: NS (ITER=4) (NRM,RELC): ( 0.13430109E-01 0.98297852E-08 ) :: navier-stokes
+FlowSolve: iter:    4 Assembly: (s)    0.02    0.07
+FlowSolve: iter:    4 Solve:    (s)    0.00    0.01
+FlowSolve:  Result Norm     :    1.3430109375415481E-002
+FlowSolve:  Relative Change :    9.8297852080469341E-009
+ComputeNorm: Computing norm of solution
+ComputeChange: SS (ITER=1) (NRM,RELC): ( 0.13430109E-01  2.0000000     ) :: navier-stokes
+SingleSolver: Attempting to call solver: 2
+SingleSolver: Solver Equation string is: resultoutput
+ResultOutputSolver: -------------------------------------
+ResultOutputSolver: Saving with prefix: result
+ResultOutputSolver: Dimension of mesh is: 3
+ResultOutputSolver: Working on mesh 1: mesh with 86 nodes
+ResultOutputSolver: Creating list for saving - if not present
+CreateListForSaving: Field Variables for Saving
+CreateListForSaving: Scalar Field 1: pressure
+CreateListForSaving: Vector Field 1: velocity
+ResultOutputSolver: Saving in unstructured VTK XML (.vtu) format
+VtuOutputSolver: Saving results in VTK XML format with prefix: result
+VtuOutputSolver: Saving number of partitions: 1
+SolverOutputDirectory: Creating directory: mesh
+VtuOutputSolver: Full filename base is: mesh/result
+GenerateSaveMask: Saving only bulk elements!
+GenerateSaveMask: Number of active elements 198 out of 362
+GenerateSaveMask: Number of geometry nodes 86 out of 86
+VtuOutputSolver: Total number of elements to save: 198
+VtuOutputSolver: Total number of geometry nodes to save: 86
+VtuOutputSolver: Total number of dof nodes to save: 86
+VtuOutputSolver: Writing the vtu file: mesh/result_t0001.vtu
+AscBinWriteInit: Initializing buffered ascii/binary writing
+AscBinWriteInit: Writing in ascii
+AscBinWriteInit: Writing in double precision
+AscBinWriteInit: Writing to unit number: 58
+WriteVtuFile: Writing nodal fields
+WriteVtuFile: Saving 1-component variable: pressure
+WriteVtuFile: Saving 3-component variable: velocity
+WriteVtuFile: Number of nodal fields written: 2
+WriteVtuFile: Writing elemental fields
+WriteVtuFile: Number of elemental fields written: 0
+WriteVtuFile: Writing coordinates for each used node
+WriteVtuFile: Writing the elemental connectivity data
+AscBinWriteFree: Terminating buffered ascii/binary writing
+VtuOutputSolver: All done for now
+ResultOutputSolver: -------------------------------------
+ReloadInputFile: Reloading input file
+LoadInputFile: Loading input file:
+MAIN: Reporting unused list entries for sif improvement!
+MAIN: If you do not want these lines undefine > DEVEL_LISTUSAGE < !
+   Unused keywords:
+MAIN: *** Elmer Solver: ALL DONE ***
+Loading user function library: [FlowSolve]...[FlowSolver_Finalize]
+Loading user function library: [FlowSolve]...[FlowSolver_Finalize]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Finalize]
+Loading user function library: [ResultOutputSolve]...[ResultOutputSolver_Finalize]
+MAIN: The end
+SOLVER TOTAL TIME(CPU,REAL):         0.31        0.12
+ELMER SOLVER FINISHED AT: 2026/12/15 22:02:37

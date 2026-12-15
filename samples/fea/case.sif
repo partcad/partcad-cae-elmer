@@ -1,0 +1,63 @@
+
+Header
+  Mesh DB "." "mesh"
+End
+Simulation
+  Coordinate System = Cartesian 3D
+  Simulation Type = Steady State
+  Steady State Max Iterations = 1
+End
+Body 1
+  Target Bodies(1) = 1
+  Equation = 1
+  Material = 1
+  Body Force = 1
+End
+
+Equation 1
+  Active Solvers(2) = 1 2
+End
+Solver 1
+  Equation = Linear elasticity
+  Procedure = "StressSolve" "StressSolver"
+  Variable = -dofs 3 Displacement
+  Calculate Stresses = True
+  Calculate Loads = True
+
+  Linear System Solver = Direct
+  Linear System Direct Method = Umfpack
+
+End
+
+Solver 2
+  Exec Solver = After Simulation
+  Equation = ResultOutput
+  Procedure = "ResultOutputSolve" "ResultOutputSolver"
+  Output File Name = "result"
+  Vtu Format = Logical True
+  Ascii Output = Logical True
+  Save Bulk Only = Logical False
+  Save Geometry Ids = Logical True
+  BC Id Offset = Integer 0
+End
+
+Material 1
+  Youngs Modulus = 2e+11
+  Poisson Ratio = 0.3
+  Density = 7850
+End
+Body Force 1
+  Stress Bodyforce 1 = 0
+  Stress Bodyforce 2 = 0
+  Stress Bodyforce 3 = -77008.5
+End
+Boundary Condition 1
+  Target Boundaries(1) = 1
+  Displacement 1 = 0
+  Displacement 2 = 0
+  Displacement 3 = 0
+End
+Boundary Condition 2
+  Target Boundaries(1) = 2
+  Force 3 = -6250000
+End

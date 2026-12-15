@@ -128,9 +128,9 @@ so is a mode whose frequency is not one.
 
 `scale_to_allowable` is no parameter any more: the range a picture is drawn over is the picture's
 (`--range allowable`), and a package that still passes it is told so once by PartCAD. It takes a PartCAD whose
-sandbox has the record writer, the result record and the shared verdicts: this package's `partcad:` floor,
-0.10.96. An older one -- or this package run outside PartCAD -- hands the run no record to write its result
-into, and the run fails saying it needs a newer one.
+sandbox has the record writer, the result record and the shared verdicts: this package's `partcad:` floor, the
+release PartCAD's change is merged as. An older one -- or this package run outside PartCAD -- hands the run no
+record to write its result into, and the run fails saying it needs a newer one.
 
 ### What a run keeps
 
@@ -154,6 +154,12 @@ Each file type declares these under `keeps:` in `partcad.yaml`, so a type it doe
 anything runs, naming the ones it does. A record is cached with the run, so exporting a kept type of a run that
 has not changed runs nothing. `vtu` is Elmer's own file: where the other solver packages keep none, PartCAD
 writes one from their result; here it hands out the one ElmerSolver wrote.
+
+Every file is kept as Elmer wrote it, and the logs say where the run was: `log.ElmerGrid` names the working
+directory it ran in (a temporary one, such as `/tmp/tmpscz3ac8u/part.msh`), and `log.ElmerSolver` the date and
+time it ran, Elmer's version, revision and build date, and how many processes and threads it used. Neither names
+the machine. `sif` and `msh` are what this package wrote, and name nothing of the machine: the input file finds
+the mesh as `mesh`, beside it.
 
 ### How its numbers are judged
 

@@ -1,0 +1,55 @@
+
+Header
+  Mesh DB "." "mesh"
+End
+Simulation
+  Coordinate System = Cartesian 3D
+  Simulation Type = Steady State
+  Steady State Max Iterations = 1
+End
+Body 1
+  Target Bodies(1) = 1
+  Equation = 1
+  Material = 1
+  Body Force = 1
+End
+
+Equation 1
+  Active Solvers(2) = 1 2
+End
+Solver 1
+  Equation = Heat Equation
+  Procedure = "HeatSolve" "HeatSolver"
+  Variable = Temperature
+
+  Linear System Solver = Direct
+  Linear System Direct Method = Umfpack
+
+End
+
+Solver 2
+  Exec Solver = After Simulation
+  Equation = ResultOutput
+  Procedure = "ResultOutputSolve" "ResultOutputSolver"
+  Output File Name = "result"
+  Vtu Format = Logical True
+  Ascii Output = Logical True
+  Save Bulk Only = Logical True
+  Save Geometry Ids = Logical False
+End
+
+Material 1
+  Heat Conductivity = 50
+  Density = 7850
+End
+Body Force 1
+End
+Boundary Condition 1
+  Target Boundaries(1) = 1
+  Temperature = 20
+End
+Boundary Condition 2
+  Target Boundaries(1) = 2
+  Heat Flux BC = True
+  Heat Flux = 62500
+End
