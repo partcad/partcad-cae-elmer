@@ -15,7 +15,10 @@ found it under, `g - a` -- or 9.81 m/s^2 along -Z unless `self_weight` is off.
 Quadratic tetrahedra by default: linear ones are far too stiff in bending, which
 is the loading almost every bracket sees.
 
-What goes back is a glTF coloured by von Mises stress at `path`, plus
+What goes back is the result in the run's record, as values -- every array of
+Elmer's result file node by node: von Mises stress, the displacement vector,
+the stress tensor and the nodal force, with the limits they were judged
+against -- which PartCAD colours and writes the model at `path` from, plus
 `findings`: what the analysis has to say about the part, and `measurements`:
 the numbers it arrived at, under PartCAD's names and in its units --
 
@@ -31,6 +34,7 @@ requires of it. The one line said of every run -- its peaks, and the stress as
 a share of the allowable -- is a note, which PartCAD logs as INFO.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -39,9 +43,7 @@ import tempfile
 # sibling module below is not importable without saying where it is.
 sys.path.append(os.path.dirname(__file__))
 import elmer_common as elmer  # noqa: E402
-from elmer_common import ERROR, WARNING, support  # noqa: E402
-
-MM_PER_M = 1000.0
+from elmer_common import MM_PER_M, support  # noqa: E402
 
 # What StressSolve calls the nodal forces it writes when asked to 'Calculate
 # Loads': the variable's name and "loads", in the lower case the VTU file uses.
@@ -68,25 +70,39 @@ def _analyse(path, request):
             "on a port that covers a surface of the part"
         )
 
+    notes = []
     with tempfile.TemporaryDirectory() as work:
         # A directory to keep the case in, for whoever is debugging one by hand.
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
         mesh, boundaries = elmer.mesh_part(request, {**fixed, **loaded}, work, int(request.get("mesh_order", 2)))
         elmer.solve(work, _sif(request, boundaries, fixed, loaded, loaded_records))
-        points, cells, fields, conditions = elmer.read_vtu(elmer.find_vtu(work))
+        vtu = elmer.find_vtu(work)
+        points, cells, fields, conditions = elmer.read_vtu(vtu)
 
-    displacement = elmer.magnitude(fields.get("displacement", []))
-    stress = [value[0] for value in fields.get("vonmises", [])]
-    if not displacement or not stress:
-        raise support.ToolFailed("ElmerSolver produced no displacements or no stresses")
-    support.write_glb(path, points, elmer.surface(points, cells), stress, low=0.0, high=_top(request))
+        displacement = elmer.magnitude(fields.get("displacement", []))
+        stress = [value[0] for value in fields.get("vonmises", [])]
+        if not displacement or not stress:
+            raise support.ToolFailed("ElmerSolver produced no displacements or no stresses")
+        peak_stress = elmer.peak(stress)
+        peak_displacement = elmer.peak(displacement) * MM_PER_M
+        # Where each peak is, which the findings and the limits say.
+        stress_at, moved_at = elmer.where(points, stress), elmer.where(points, displacement)
+        # What Elmer read and wrote, kept for 'pc cae export' before the
+        # working directory goes, and what it worked out, as values, which
+        # PartCAD colours (see 'elmer_common.keep').
+        elmer.keep(
+            request,
+            work,
+            vtu,
+            result=lambda kept: _result(
+                kept, points, cells, fields, peak_stress, peak_displacement, stress_at, moved_at, request, notes
+            ),
+        )
 
-    peak_stress = max(stress)
-    peak_displacement = max(displacement) * MM_PER_M
     # The fixed conditions are the first ones '_sif' writes, numbered from 1.
     reaction = _reaction(fields.get(LOADS), conditions, range(1, len(fixed) + 1))
 
-    findings.extend(_verdict(peak_stress, peak_displacement, request))
+    findings.extend(_verdict(peak_stress, peak_displacement, request, stress_at, moved_at))
     return {
         "success": True,
         "findings": findings,
@@ -98,8 +114,54 @@ def _analyse(path, request):
         # yield" and "it passed, at 3%" are different answers. A note rather
         # than a warning, which PartCAD logs as INFO: a run that found nothing
         # has nothing the reader has to act on.
-        "notes": [_summary(peak_stress, peak_displacement, mesh.element_count, request)],
+        "notes": [_summary(peak_stress, peak_displacement, mesh.element_count, request)] + notes,
     }
+
+
+def _result(kept, points, cells, fields, peak_stress, peak_displacement, stress_at, moved_at, request, notes):
+    """What this run worked out, into its record: every array of Elmer's result file, per node.
+
+    Von Mises stress, the stress tensor, the displacement vector and the nodal
+    force, in the units a reader thinks in - MPa, millimetres and newtons
+    ('elmer_common.ARRAYS') - and with the limits each was judged against, so
+    that a picture says "peaks at 120 MPa, under its 167 MPa" with the numbers
+    the verdict was made of. Von Mises is what a picture shows unless it is
+    asked for another: what this package drew.
+    """
+    result = elmer.result_of(kept, points, cells)
+    elmer.put_arrays(result, notes, fields)
+    allowable = _allowable(request)
+    if allowable > 0 and math.isfinite(allowable) and math.isfinite(peak_stress):
+        result.limit(
+            "von_mises",
+            threshold=allowable / 1e6,
+            peak=peak_stress / 1e6,
+            unit="MPa",
+            quantity="von Mises stress",
+            name=_allowable_name(request),
+            at=stress_at,
+        )
+    limit = request.get("max_displacement")
+    if limit is not None and math.isfinite(float(limit)) and math.isfinite(peak_displacement):
+        result.limit(
+            "displacement",
+            threshold=float(limit),
+            peak=peak_displacement,
+            unit="mm",
+            quantity="displacement",
+            name="displacement allowed",
+            at=moved_at,
+        )
+    if elmer.holds(result, "von_mises"):
+        result.default("von_mises")
+
+
+def _allowable_name(request):
+    """What the allowable stress is, as a legend says it: the yield strength, over a safety factor if there is one."""
+    factor = float(request.get("safety_factor", 1.5))
+    if factor == 1:
+        return "yield strength"
+    return "yield strength over a safety factor of %g" % factor
 
 
 def _measurements(peak_stress, peak_displacement, reaction):
@@ -265,76 +327,24 @@ def _allowable(request):
     return yield_strength / max(safety_factor, 1e-9)
 
 
-def _flag(value):
-    """A yes or a no, however a configuration wrote it."""
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    return bool(value)
+def _verdict(peak_stress, peak_displacement, request, stress_at=None, moved_at=None):
+    """What the numbers mean, as findings: PartCAD's own verdicts ('cae_support'), which are this package's.
 
-
-def _top(request):
-    """The stress the top of the colour ramp stands for: the allowable one, or None for this run's own peak.
-
-    Against its own peak, every run's hottest node is the same red, which is the
-    picture that shows *where* a part is loaded -- and the one in which a part
-    of steel and the same part of PLA look identical. Against the allowable
-    stress, red means "at what this part is held to" and anything past it stays
-    red: the same part looks cooler for being stronger, and two runs read on one
-    scale. The allowable is the `yield_strength` and `safety_factor` this run is
-    handed, whoever stated them: the package, the part, the run, this
-    implementation's default, or -- where PartCAD fills it -- the part's material.
-    """
-    if not _flag(request.get("scale_to_allowable", False)):
-        return None
-    allowable = _allowable(request)
-    # Nothing to scale against: the run's own peak, rather than one colour.
-    return allowable if allowable > 0 else None
-
-
-def _verdict(peak_stress, peak_displacement, request):
-    """What the numbers mean, as findings: the thresholds the package configured.
-
+    They say what this package always said, word for word: the part yields past
+    `yield_strength`, misses its `safety_factor`, moves past `max_displacement`
+    -- with the numbers that decided each, and where on the part the peak is.
     Each finding names the threshold that decided it, as `limit`: a part that
     states a `validation:` has replaced these with limits of its own, and
     PartCAD does not fail it over one of them. A finding that names none -- a
-    port that covers no surface -- says the numbers cannot be trusted, and fails
-    it all the same.
+    port that covers no surface, a peak that is not a finite number -- says the
+    numbers cannot be trusted, and fails it all the same.
     """
-    findings = []
-    yield_strength = float(request.get("yield_strength", 2.5e8))
-    safety_factor = float(request.get("safety_factor", 1.5))
-    allowable = _allowable(request)
-    if peak_stress > yield_strength:
-        findings.append(
-            {
-                "severity": ERROR,
-                "message": "The part yields under this load: peak stress %.3g MPa against a yield strength of %.3g MPa."
-                % (peak_stress / 1e6, yield_strength / 1e6),
-                "where": "peak von Mises stress",
-                "limit": "yield_strength",
-            }
-        )
-    elif peak_stress > allowable:
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The part does not reach the safety factor of %.2f: peak stress %.3g MPa against an "
-                "allowable %.3g MPa." % (safety_factor, peak_stress / 1e6, allowable / 1e6),
-                "where": "peak von Mises stress",
-                "limit": "safety_factor",
-            }
-        )
-    limit = request.get("max_displacement")
-    if limit is not None and peak_displacement > float(limit):
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The part moves %.3g mm under this load, past the %.3g mm it is allowed."
-                % (peak_displacement, float(limit)),
-                "where": "peak displacement",
-                "limit": "max_displacement",
-            }
-        )
+    findings = support.stress(
+        peak_stress, request.get("yield_strength", 2.5e8), request.get("safety_factor", 1.5), at=stress_at
+    )
+    moved = support.displacement(peak_displacement, request.get("max_displacement"), at=moved_at)
+    if moved is not None:
+        findings.append(moved)
     return findings
 
 

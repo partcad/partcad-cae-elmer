@@ -15,8 +15,9 @@ The `thermal:` keys, applied to the faces each port covers:
 Every other surface is insulated. A steady state needs somewhere for the heat
 to go, so at least one surface has to be held at a temperature or cooled.
 
-The answer is the temperature field, as the model coloured by it, and its range
-as a measurement; a part hotter than `max_temperature` anywhere is a finding.
+The answer is the temperature field, in Celsius at every node, as values in the
+run's record, which PartCAD colours, and its range as a measurement; a part
+hotter than `max_temperature` anywhere is a finding.
 
 The `measurements`, under PartCAD's names and in its units:
 
@@ -29,6 +30,7 @@ line said of every run, the range and the power put in, is a note, which
 PartCAD logs as INFO.
 """
 
+import math
 import os
 import sys
 import tempfile
@@ -37,7 +39,7 @@ import tempfile
 # sibling module below is not importable without saying where it is.
 sys.path.append(os.path.dirname(__file__))
 import elmer_common as elmer  # noqa: E402
-from elmer_common import WARNING, support  # noqa: E402
+from elmer_common import support  # noqa: E402
 
 
 def process(path, request):
@@ -59,6 +61,7 @@ def _analyse(path, request):
             "'convection:', on a port that covers a surface of the part. Without one there is no steady state"
         )
 
+    notes = []
     with tempfile.TemporaryDirectory() as work:
         # A directory to keep the case in, for whoever is debugging one by hand.
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
@@ -66,16 +69,23 @@ def _analyse(path, request):
             request, {**held, **heated, **cooled}, work, int(request.get("mesh_order", 2))
         )
         elmer.solve(work, _sif(request, boundaries, held, held_records, heated, heated_records, cooled, cooled_records))
-        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
+        vtu = elmer.find_vtu(work)
+        points, cells, fields, _conditions = elmer.read_vtu(vtu)
 
-    # In Celsius, as the input file stated every temperature: see '_sif'.
-    temperature = [value[0] for value in fields.get("temperature", [])]
-    if not temperature:
-        raise support.ToolFailed("ElmerSolver produced no temperatures")
-    support.write_glb(path, points, elmer.surface(points, cells), temperature)
+        # In Celsius, as the input file stated every temperature: see '_sif'.
+        temperature = [value[0] for value in fields.get("temperature", [])]
+        if not temperature:
+            raise support.ToolFailed("ElmerSolver produced no temperatures")
+        hottest, coldest = elmer.peak(temperature), elmer.lowest(temperature)
+        at = elmer.where(points, temperature)
+        # What Elmer read and wrote, kept for 'pc cae export' before the
+        # working directory goes, and what it worked out, as values, which
+        # PartCAD colours (see 'elmer_common.keep').
+        elmer.keep(
+            request, work, vtu, result=lambda kept: _result(kept, points, cells, fields, hottest, at, request, notes)
+        )
 
-    hottest, coldest = max(temperature), min(temperature)
-    findings.extend(_verdict(hottest, request))
+    findings.extend(_verdict(hottest, request, at))
     put_in = sum(float(record["heat"]) for record in heated_records)
     return {
         "success": True,
@@ -88,8 +98,33 @@ def _analyse(path, request):
         "notes": [
             "Temperature from %.4g C to %.4g C, %.4g W put in, over %d elements"
             % (coldest, hottest, put_in, mesh.element_count)
-        ],
+        ]
+        + notes,
     }
+
+
+def _result(kept, points, cells, fields, hottest, at, request, notes):
+    """What this run worked out, into its record: every array of Elmer's result file, per node - the temperature, in C.
+
+    With the temperature it was judged against, where 'max_temperature' says
+    one. The temperature is what a picture shows unless it is asked for
+    another: what this package drew.
+    """
+    result = elmer.result_of(kept, points, cells)
+    elmer.put_arrays(result, notes, fields)
+    limit = request.get("max_temperature")
+    if limit is not None and math.isfinite(float(limit)) and math.isfinite(hottest):
+        result.limit(
+            "temperature",
+            threshold=float(limit),
+            peak=hottest,
+            unit="C",
+            quantity="temperature",
+            name="temperature allowed",
+            at=at,
+        )
+    if elmer.holds(result, "temperature"):
+        result.default("temperature")
 
 
 def _measurements(hottest, coldest):
@@ -102,24 +137,19 @@ def _measurements(hottest, coldest):
     return {"peak_temperature": float(hottest), "min_temperature": float(coldest)}
 
 
-def _verdict(hottest, request):
+def _verdict(hottest, request, at=None):
     """What the temperatures mean, as findings: a part hotter than `max_temperature`, when that is set.
 
-    The finding names the threshold that decided it, as `limit`: a part that
-    states a `validation:` has replaced it with a limit of its own, and PartCAD
-    does not fail it over this one.
+    PartCAD's own verdict ('cae_support.temperature'), which says what this
+    package always said, word for word, with the numbers that decided it and
+    where the hottest point is. The finding names the threshold that decided
+    it, as `limit`: a part that states a `validation:` has replaced it with a
+    limit of its own, and PartCAD does not fail it over this one. A hottest
+    temperature that is not a finite number cannot be judged, and is an error
+    of its own.
     """
-    limit = request.get("max_temperature")
-    if limit is None or hottest <= float(limit):
-        return []
-    return [
-        {
-            "severity": WARNING,
-            "message": "The part reaches %.4g C, past the %.4g C it may." % (hottest, float(limit)),
-            "where": "hottest point",
-            "limit": "max_temperature",
-        }
-    ]
+    found = support.temperature(hottest, request.get("max_temperature"), at=at)
+    return [found] if found is not None else []
 
 
 def _sif(request, boundaries, held, held_records, heated, heated_records, cooled, cooled_records):

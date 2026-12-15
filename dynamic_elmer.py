@@ -10,11 +10,14 @@ finds the lowest `modes` frequencies at which what is left rings on its own,
 with the shape of each. Nothing is loaded -- a natural frequency is a property
 of the part, its material and how it is held, not of what it carries.
 
-The answer is the frequencies, as a measurement, and the shape of the first
-mode as the model: a part coloured by how far each point moves when it rings at
-its lowest frequency, the thing to stiffen if that frequency is too low. A
-first frequency under `min_frequency` is a finding: a part that rings within
-reach of whatever drives it -- a motor, a fan, a road -- resonates.
+The answer is the frequencies, as a measurement, and every mode Elmer found,
+each a step of the result in the run's record: its number, lowest first, its
+frequency, and its shape -- how far each point moves when the part rings at it,
+the thing to stiffen if that frequency is too low. PartCAD colours it, and a
+picture shows the lowest mode unless it is asked for another
+(`pc cae render --step 2`). A first frequency under `min_frequency` is a
+finding: a part that rings within reach of whatever drives it -- a motor, a
+fan, a road -- resonates.
 
 The `measurements`, under PartCAD's names and in its units:
 
@@ -28,7 +31,6 @@ said of every run, the frequencies, is a note, which PartCAD logs as INFO.
 
 import math
 import os
-import re
 import sys
 import tempfile
 
@@ -36,7 +38,7 @@ import tempfile
 # sibling module below is not importable without saying where it is.
 sys.path.append(os.path.dirname(__file__))
 import elmer_common as elmer  # noqa: E402
-from elmer_common import WARNING, support  # noqa: E402
+from elmer_common import support  # noqa: E402
 
 
 def process(path, request):
@@ -59,21 +61,28 @@ def _analyse(path, request):
         )
     modes = max(1, int(request.get("modes", 6)))
 
+    notes = []
     with tempfile.TemporaryDirectory() as work:
         # A directory to keep the case in, for whoever is debugging one by hand.
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
         mesh, boundaries = elmer.mesh_part(request, fixed, work, int(request.get("mesh_order", 2)))
         log = elmer.solve(work, _sif(request, boundaries, fixed, modes))
-        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
+        vtu = elmer.find_vtu(work)
+        points, cells, fields, _conditions = elmer.read_vtu(vtu)
 
-    eigenvalues = elmer.eigenvalues(log)[:modes]
-    if not eigenvalues:
-        raise support.ToolFailed("ElmerSolver computed no eigenvalues: the modal analysis did not converge")
-    numbers, frequencies = _ascending(eigenvalues)
-
-    # The lowest mode, under the number Elmer gave it, whichever that is.
-    shape = _mode(fields, numbers[0])
-    support.write_glb(path, points, elmer.surface(points, cells), shape or [0.0] * len(points), low=0.0)
+        eigenvalues = elmer.eigenvalues(log)[:modes]
+        if not eigenvalues:
+            raise support.ToolFailed("ElmerSolver computed no eigenvalues: the modal analysis did not converge")
+        numbers, frequencies = _ascending(eigenvalues)
+        # What Elmer read and wrote, kept for 'pc cae export' before the
+        # working directory goes, and every mode it found, as values, which
+        # PartCAD colours (see 'elmer_common.keep').
+        elmer.keep(
+            request,
+            work,
+            vtu,
+            result=lambda kept: _result(kept, points, cells, fields, numbers, frequencies, request, notes),
+        )
 
     findings.extend(_verdict(frequencies, request))
     return {
@@ -87,8 +96,92 @@ def _analyse(path, request):
         "notes": [
             "Natural frequencies %s Hz, over %d elements"
             % (", ".join("%.5g" % value for value in frequencies), mesh.element_count)
-        ],
+        ]
+        + notes,
     }
+
+
+# What a mode's shape is handed over as. Its amplitude is arbitrary - an
+# eigenvector is a direction, and Elmer scales it as it likes - so each mode is
+# scaled for its largest displacement to be one millimetre: a length, which a
+# picture deforms the part by ('--deformation'), and the same size whichever
+# mode it is. A picture that is not told how far to deform a mode chooses, and
+# says it chose.
+MODE_SHAPE = "mode shape, its largest displacement scaled to 1 mm"
+
+
+def _result(kept, points, cells, fields, numbers, frequencies, request, notes):
+    """Every mode this run found, into its record: each a step, lowest first, with its frequency and its shape.
+
+    Step 'k' is mode 'k' of the answer - the k-th lowest frequency, whatever
+    number Elmer gave it - with every array Elmer wrote of that mode: the
+    displacement as the mode's shape ('MODE_SHAPE'), anything else in a
+    reader's units ('elmer_common.ARRAYS'). The shape of the lowest mode is what
+    a picture shows unless it is asked for another: what this package drew.
+    With the frequency it was judged against, where 'min_frequency' says one.
+    """
+    result = elmer.result_of(kept, points, cells)
+    modes = elmer.modes_of(fields)
+    if not modes:
+        notes.append("Elmer wrote no mode's shape, so the result holds the frequencies alone")
+    # The arrays that are not a mode's: the solver's own variable, which holds
+    # one of the modes again, and nothing a step of this result is.
+    left_out = sorted(array for array in fields if not elmer.EIGENMODE.match(array) and array.strip() not in modes)
+    if left_out:
+        notes.append("Elmer's %s belong to no mode, and the result holds modes: left out" % ", ".join(left_out))
+    for step, (number, frequency) in enumerate(zip(numbers, frequencies), start=1):
+        if not math.isfinite(frequency):
+            notes.append("Mode %d's frequency is not a finite number, so the result is handed over without it" % step)
+            continue
+        result.step(step, mode=step, frequency=frequency)
+        for variable, shapes in sorted(modes.items()):
+            if number not in shapes:
+                notes.append("Elmer wrote no '%s' of mode %d" % (variable, step))
+                continue
+            if variable == "displacement":
+                elmer.put_array(
+                    result, notes, variable, _scaled_to_one(shapes[number]), step, scale=1.0, quantity=MODE_SHAPE
+                )
+            else:
+                elmer.put_array(result, notes, variable, shapes[number], step)
+    limit = request.get("min_frequency")
+    lowest = _first(frequencies)
+    if limit is not None and math.isfinite(float(limit)) and lowest is not None and math.isfinite(lowest):
+        result.limit(
+            "frequency",
+            threshold=float(limit),
+            peak=lowest,
+            unit="Hz",
+            quantity="first natural frequency",
+            name="lowest frequency allowed",
+            # A floor: it held where the lowest frequency is at it or above.
+            held=lowest >= float(limit),
+        )
+    if elmer.holds(result, "displacement"):
+        result.default("displacement")
+
+
+def _scaled_to_one(shape):
+    """A mode's displacement at every node, scaled for the largest to be one (see 'MODE_SHAPE')."""
+    largest = elmer.peak(elmer.magnitude(shape))
+    if not math.isfinite(largest) or largest <= 0:
+        # Not a number somewhere, which 'put_field' leaves out and says; or
+        # nothing moves, which is what it is.
+        return shape
+    return [tuple(component / largest for component in value) for value in shape]
+
+
+def _first(frequencies):
+    """The first natural frequency: the lowest - NaN where one of them is not a number, None where there are none.
+
+    A mode whose frequency is not a number may be the lowest one, so the first
+    frequency is then not known, and cannot be judged ('cae_support.frequency').
+    """
+    if not frequencies:
+        return None
+    if not all(math.isfinite(value) for value in frequencies):
+        return float("nan")
+    return min(frequencies)
 
 
 def _ascending(eigenvalues):
@@ -102,7 +195,8 @@ def _ascending(eigenvalues):
     keeping its number, so that "the first mode" is the lowest one wherever it
     is said or drawn.
     """
-    order = sorted(range(len(eigenvalues)), key=lambda k: eigenvalues[k])
+    # One that is not a number is put last rather than wherever sorting it lands.
+    order = sorted(range(len(eigenvalues)), key=lambda k: (math.isnan(eigenvalues[k]), eigenvalues[k]))
     numbers = [k + 1 for k in order]
     frequencies = [math.sqrt(max(eigenvalues[k], 0.0)) / (2.0 * math.pi) for k in order]
     return numbers, frequencies
@@ -125,36 +219,18 @@ def _measurements(frequencies):
 def _verdict(frequencies, request):
     """What the frequencies mean, as findings: a first one under `min_frequency`, when that is set.
 
-    The finding names the threshold that decided it, as `limit`: a part that
-    states a `validation:` has replaced it with a limit of its own, and PartCAD
-    does not fail it over this one.
+    PartCAD's own verdict ('cae_support.frequency'), which says what this
+    package always said, word for word, with the numbers that decided it. The
+    finding names the threshold that decided it, as `limit`: a part that states
+    a `validation:` has replaced it with a limit of its own, and PartCAD does not
+    fail it over this one. A first frequency that is not a finite number cannot
+    be judged, and is an error of its own. None found, nothing to judge: the
+    analysis has said so already.
     """
-    limit = request.get("min_frequency")
-    if limit is None or not frequencies or frequencies[0] >= float(limit):
+    if not frequencies:
         return []
-    return [
-        {
-            "severity": WARNING,
-            "message": "The part's first natural frequency is %.4g Hz, under the %.4g Hz it has to stay above: "
-            "it will resonate with anything driving it near that." % (frequencies[0], float(limit)),
-            "where": "first natural frequency",
-            "limit": "min_frequency",
-        }
-    ]
-
-
-def _mode(fields, number):
-    """How far each point moves in mode 'number', as Elmer numbered it, scaled so the most is 1.
-
-    Elmer writes mode 3 of the displacement as 'displacement EigenMode3'; the
-    name is matched to its end, so that mode 1 is not mode 10.
-    """
-    for name in sorted(fields):
-        if re.search(r"eigenmode%d$" % number, name.lower().replace(" ", "")):
-            moved = elmer.magnitude(fields[name])
-            peak = max(moved, default=0.0)
-            return [value / peak for value in moved] if peak > 0 else moved
-    return None
+    found = support.frequency(_first(frequencies), request.get("min_frequency"))
+    return [found] if found is not None else []
 
 
 def _sif(request, boundaries, fixed, modes):

@@ -9,7 +9,10 @@ Everything the four analysis scripts share that is about Elmer rather than
 about the physics: where `ElmerSolver` and `ElmerGrid` are, how a gmsh mesh
 becomes an Elmer mesh directory, how a solver input file (`.sif`) is run, and
 how its results come back -- the scalars it was asked to save, the eigenvalues
-it printed, and the fields it wrote as an ASCII VTU file.
+it printed, and the fields it wrote as an ASCII VTU file -- and what a run
+leaves in PartCAD's record of it: the files Elmer read and wrote, kept for
+`pc cae export`, and every array of that VTU file as values, which PartCAD
+colours (`keep`, `put_arrays`).
 
 **Where it is.** `ElmerSolver` and `ElmerGrid` are looked for in the directory
 `PARTCAD_ELMER_BIN` names, then in `$ELMER_HOME/bin`, then on `PATH`, then where
@@ -19,6 +22,7 @@ executable was found -- `<prefix>/bin/ElmerSolver` has its modules under
 `<prefix>/share/elmersolver`.
 """
 
+import math
 import os
 import platform
 import re
@@ -112,7 +116,7 @@ def convert(work, msh):
     number a group became.
     """
     _solver, grid, _env = find_elmer()
-    run(work, grid, "14", "2", msh, "-autoclean", "-out", "mesh", log="log.ElmerGrid")
+    run(work, grid, "14", "2", msh, "-autoclean", "-out", "mesh", log=GRID_LOG)
     names = os.path.join(work, "mesh", "mesh.names")
     if not os.path.isfile(names):
         raise support.ToolFailed("ElmerGrid wrote no mesh.names, so no boundary can be found by name")
@@ -131,9 +135,9 @@ def convert(work, msh):
 def solve(work, sif):
     """Write a solver input file into 'work', run ElmerSolver on it, return the log."""
     solver, _grid, _env = find_elmer()
-    with open(os.path.join(work, "case.sif"), "w") as f:
+    with open(os.path.join(work, SIF), "w") as f:
         f.write(sif)
-    return run(work, solver, "case.sif", log="log.ElmerSolver")
+    return run(work, solver, SIF, log=SOLVER_LOG)
 
 
 def scalars(work, name="scalars.dat"):
@@ -149,11 +153,18 @@ def eigenvalues(log):
 
     Elmer prints them as 'EigenSolve: <n>: <real> <imaginary>' under a line
     saying how many it computed; for an undamped structure they are real and
-    are the squares of the angular frequencies.
+    are the squares of the angular frequencies. One it prints as no number
+    ('NaN', 'Infinity') is read as NaN rather than passed over: passed over, the
+    modes after it would be numbered one short, and a mode whose frequency is
+    not known would go unsaid.
     """
     values = []
-    for match in re.finditer(r"EigenSolve:\s+(\d+):\s+([-+0-9.Ee]+)\s+([-+0-9.Ee]+)", log):
-        values.append(float(match.group(2)))
+    for match in re.finditer(r"EigenSolve:\s+(\d+):\s+(\S+)\s+(\S+)", log):
+        try:
+            value = float(match.group(2))
+        except ValueError:
+            value = float("nan")
+        values.append(value if math.isfinite(value) else float("nan"))
     return values
 
 
@@ -288,32 +299,286 @@ def surface(points, cells):
     return triangles
 
 
+# Square metres per square millimetre, and millimetres per metre: PartCAD's
+# geometry is in millimetres, and Elmer is handed SI.
+M2_PER_MM2 = 1e-6
+MM_PER_M = 1000.0
+
+
 def magnitude(values):
     """The length of each vector in a field."""
     return [sum(component * component for component in value) ** 0.5 for value in values]
+
+
+def peak(values):
+    """The largest of 'values', or NaN where one of them is not a number.
+
+    Python's 'max' passes a NaN over or hands it back depending on where in the
+    list it is, so a solver that answered NaN somewhere would be judged by
+    whichever of its other numbers came out largest. A NaN anywhere is an answer
+    that cannot be judged, and PartCAD's verdicts say so ('cannot_judge') of a
+    peak that is one.
+    """
+    values = [float(value) for value in values]
+    if any(math.isnan(value) for value in values):
+        return float("nan")
+    return max(values)
+
+
+def lowest(values):
+    """The smallest of 'values', or NaN where one of them is not a number (see 'peak')."""
+    values = [float(value) for value in values]
+    if any(math.isnan(value) for value in values):
+        return float("nan")
+    return min(values)
+
+
+def where(points, values):
+    """Where the largest of 'values' is, '[x, y, z]' millimetres in the part's frame - or None where it is not finite.
+
+    'points' are the result's, in metres (see 'read_vtu'); a verdict and a limit
+    say where a peak is in the millimetres PartCAD carries geometry in.
+    """
+    found = peak(values)
+    if not values or not math.isfinite(found):
+        return None
+    at = points[[float(value) for value in values].index(found)]
+    return [float(coordinate) * MM_PER_M for coordinate in at]
 
 
 # --------------------------------------------------------------------------- #
 # What every analysis says the same way                                       #
 # --------------------------------------------------------------------------- #
 
-ERROR = "error"
-WARNING = "warning"
-INFO = "info"
-
-M2_PER_MM2 = 1e-6
+# What to do about a port that covers nothing, as this package has always said
+# it. The finding is PartCAD's ('cae_support.nothing_covered'), which says the
+# rest of the sentence the way this package did, word for word.
+NOTHING_COVERED_ADVICE = "Place the port on the face it means, or draw its interface with a sketch that lies on one."
 
 
 def nothing_covered(record):
-    """The finding for a condition whose port covers no surface of the part."""
-    return {
-        "severity": WARNING,
-        "message": (
-            "The port covers no surface of the part, so the condition on it did nothing. Place the port on "
-            "the face it means, or draw its interface with a sketch that lies on one."
-        ),
-        "where": record.get("port") or record.get("interface_label") or "a port",
-    }
+    """The finding for a condition whose port covers no surface of the part: PartCAD's, in this package's words."""
+    return support.nothing_covered(record, NOTHING_COVERED_ADVICE)
+
+
+# --------------------------------------------------------------------------- #
+# What a run keeps                                                            #
+# --------------------------------------------------------------------------- #
+
+# What a run writes in its working directory, by the names every analysis
+# gives them: the gmsh mesh ('mesh_part'), the solver input file ('solve'),
+# and what ElmerGrid and ElmerSolver printed ('run').
+MSH = "part.msh"
+SIF = "case.sif"
+GRID_LOG = "log.ElmerGrid"
+SOLVER_LOG = "log.ElmerSolver"
+
+# What a run keeps of what it wrote, for 'pc cae export -t <type>': each type,
+# as the file type's 'keeps:' in 'partcad.yaml' declares it, and the file of it
+# in the working directory. Beside these, the type 'vtu' is the result file
+# ElmerSolver wrote ('find_vtu'), wherever it put it. One a run did not write is
+# not kept, which PartCAD says when it is asked for.
+KEPT = (
+    ("sif", SIF),
+    ("msh", MSH),
+    ("log", GRID_LOG),
+    ("log", SOLVER_LOG),
+)
+VTU = "vtu"
+
+
+def keep(request, work, vtu=None, result=None):
+    """Keep what this run of Elmer wrote in PartCAD's record of it - and its result - rather than delete it with 'work'.
+
+    'pc cae export -t sif' then hands out the solver input file byte for byte,
+    '-t msh' the mesh, '-t vtu' Elmer's own results ('vtu', the file read), '-t
+    log' what ElmerGrid and ElmerSolver printed: for ParaView, for Elmer run
+    again by hand, for a report. Copied out of 'work', which goes when the run
+    ends. 'result', handed the record, puts what the run worked out into it
+    ('record.Result'), which PartCAD colours. The types kept, sorted; none where
+    PartCAD asked for no record - run outside it - which a run with a result to
+    hand over refuses, since that record is where the result goes.
+    """
+    kept = support.Record(request)
+    if not kept:
+        if result is not None:
+            raise support.ToolFailed(
+                "PartCAD handed this run no record to write its result into: this package needs a PartCAD that "
+                "colours a result itself (see 'partcad:' in its partcad.yaml)"
+            )
+        return []
+    for kind, name in KEPT:
+        source = os.path.join(work, name)
+        if os.path.isfile(source):
+            kept.keep(kind, source)
+    if vtu is not None and os.path.isfile(vtu):
+        kept.keep(VTU, vtu)
+    if result is not None:
+        result(kept)
+    kept.write()
+    return sorted(kept.kept)
+
+
+# --------------------------------------------------------------------------- #
+# The result                                                                  #
+# --------------------------------------------------------------------------- #
+#
+# What a run worked out is handed to PartCAD as values - the surface and the
+# volume it was solved on, every array of the VTU file node by node with its
+# unit, and the limits it was judged against - in the run's record
+# ('record.Result', PartCAD's own writer). PartCAD colours it, for whatever
+# field, range and step a picture asks for, and writes the model 'pc cae'
+# hands back from it: this package draws nothing.
+
+# What each array of Elmer's VTU file is, as a reader thinks of it, by the name
+# Elmer gives it (its variable's, in lower case): the name a picture asks for
+# it by ('--field'), the unit it is handed over in, what Elmer's SI is
+# multiplied by to be in that unit, and what it is, as a legend says it. An
+# array not named here is handed over as Elmer wrote it, under its own name.
+ARRAYS = {
+    "displacement": ("displacement", "mm", MM_PER_M, "displacement"),
+    "vonmises": ("von_mises", "MPa", 1e-6, "von Mises stress"),
+    "stress": ("stress", "MPa", 1e-6, "stress"),
+    # What StressSolve writes when asked to 'Calculate Loads': the force each
+    # node needs beyond the body force - the reaction at a held one.
+    "displacement loads": ("nodal_force", "N", 1.0, "nodal force (the reaction where held)"),
+    # In Celsius, as the input file stated every temperature ('thermal_elmer._sif').
+    "temperature": ("temperature", "C", 1.0, "temperature"),
+    "velocity": ("velocity", "m/s", 1.0, "velocity"),
+    # FlowSolve's pressure is relative: the outlets are left free of any
+    # traction, so it is nought there and the inlets' is what drives the flow.
+    "pressure": ("pressure", "Pa", 1.0, "static pressure (relative, outlets free at 0 Pa)"),
+}
+
+# What a field of so many numbers a node is: one, a vector, or a symmetric
+# tensor - six, in the order StressSolve writes a stress (xx, yy, zz, xy, yz,
+# xz), which is the result's; or nine, a whole tensor row by row, handed over as the
+# six of its symmetric part. An array of any other width is not one a result
+# holds, and is left out, and said.
+WIDTHS = {1: "scalar", 3: "vector", 6: "tensor", 9: "tensor"}
+
+# An array of an eigen analysis: '<variable> EigenMode<n>', mode 'n' as Elmer
+# numbered it.
+EIGENMODE = re.compile(r"^(.*?)\s*EigenMode(\d+)$", re.I)
+
+
+def volume(cells):
+    """'(corners, per cell)' of the volume cells of a VTU result, flat - or (None, None) where they are of mixed kinds.
+
+    The volume is what a section through the result is cut from; a result of
+    tetrahedra and prisms both is not one a result's cells can be, and is
+    handed over as its surface alone.
+    """
+    kinds = [kind for kind in cells if kind in CORNERS and cells[kind]]
+    counts = {CORNERS[kind] for kind in kinds}
+    if len(counts) != 1:
+        return None, None
+    (corners,) = counts
+    flat = []
+    for kind in kinds:
+        for cell in cells[kind]:
+            flat.extend(int(cell[k]) for k in range(corners))
+    return flat, corners
+
+
+def result_of(kept, points, cells):
+    """The result of this run in its record 'kept': the outside of the VTU's cells, in metres, and their volume."""
+    corners_of, corners = volume(cells)
+    return kept.result(points, surface(points, cells), cells=corners_of, corners=corners)
+
+
+def field_name(array):
+    """The name a field of Elmer's array 'array' goes by: as 'ARRAYS' says, or its own, made one a field may have."""
+    if array in ARRAYS:
+        return ARRAYS[array][0]
+    name = re.sub(r"[^A-Za-z0-9]+", "_", array).strip("_")
+    if not name or not name[0].isalpha():
+        name = "elmer_" + name
+    return name[:64].rstrip("_")
+
+
+def put_field(result, notes, name, values, step=0, **said):
+    """Put field 'name' into 'result', or leave it out and say why in 'notes' where a value is not a finite number.
+
+    A result is written only of values it can be drawn by: a run that diverged
+    somewhere has a finding saying its numbers cannot be trusted, and the field
+    is not drawn as if they could. True where it was put.
+    """
+    bad = sum(1 for value in values if not all(math.isfinite(component) for component in _components(value)))
+    if bad:
+        notes.append(
+            "'%s' is not a finite number at %d of %d nodes%s, so the result is handed over without it"
+            % (name, bad, len(values), " in mode %d" % step if step else "")
+        )
+        return False
+    result.field(name, values, step=step, **said)
+    return True
+
+
+def _components(value):
+    return value if isinstance(value, (list, tuple)) else (value,)
+
+
+def put_array(result, notes, array, values, step=0, unit=None, scale=None, quantity=None):
+    """Put Elmer's array 'array' into 'result' as a field, in the unit a reader thinks in ('ARRAYS'); True where it was.
+
+    'values' are a tuple of numbers per node, as 'read_vtu' reads them; 'unit',
+    'scale' and 'quantity' say otherwise than 'ARRAYS' does. One of a width a
+    result does not hold, or under a name a field of this result has already,
+    is left out and said.
+    """
+    name = field_name(array)
+    known_unit, known_scale, known_quantity = ARRAYS.get(array, (name, "", 1.0, array))[1:]
+    unit = known_unit if unit is None else unit
+    scale = known_scale if scale is None else scale
+    quantity = (known_quantity if quantity is None else quantity)[:80]
+    width = len(values[0]) if values else 0
+    kind = WIDTHS.get(width)
+    if kind is None:
+        notes.append("Elmer's '%s' is %d numbers a node, which a result holds no field of: left out" % (array, width))
+        return False
+    if any(f["name"] == name and step in f["steps"] for f in result.fields):
+        notes.append("Elmer's '%s' is a field '%s' already holds: left out" % (array, name))
+        return False
+    if width == 1:
+        converted = [value[0] * scale for value in values]
+    elif width == 9:
+        # A whole tensor, row by row: its symmetric part, in the result's order.
+        converted = [
+            [
+                value[0] * scale,
+                value[4] * scale,
+                value[8] * scale,
+                (value[1] + value[3]) * 0.5 * scale,
+                (value[5] + value[7]) * 0.5 * scale,
+                (value[2] + value[6]) * 0.5 * scale,
+            ]
+            for value in values
+        ]
+    else:
+        converted = [[component * scale for component in value] for value in values]
+    return put_field(result, notes, name, converted, step=step, unit=unit, kind=kind, quantity=quantity)
+
+
+def put_arrays(result, notes, fields):
+    """Put every array of a VTU result into 'result', each a field in a reader's units ('put_array')."""
+    for array in sorted(fields):
+        put_array(result, notes, array, fields[array])
+
+
+def modes_of(fields):
+    """The arrays of an eigen analysis: '{variable: {mode as Elmer numbered it: values}}'."""
+    modes = {}
+    for array, values in fields.items():
+        match = EIGENMODE.match(array)
+        if match:
+            modes.setdefault(match.group(1).strip(), {})[int(match.group(2))] = values
+    return modes
+
+
+def holds(result, name):
+    """Whether 'result' holds a field 'name'."""
+    return any(found["name"] == name for found in result.fields)
 
 
 def mesh_part(request, groups, work, order, rest=None):
@@ -322,7 +587,7 @@ def mesh_part(request, groups, work, order, rest=None):
     The boundary numbers ElmerGrid gave each named group are what a solver input
     file targets, so they come back beside the mesh: '(mesh, boundary ids by name)'.
     """
-    msh = os.path.join(work, "part.msh")
+    msh = os.path.join(work, MSH)
     mesh = support.mesh(
         request, groups, size=float(request.get("mesh_size", 0.05)), order=order, rest=rest, files=[msh]
     )

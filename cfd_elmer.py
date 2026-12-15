@@ -18,8 +18,9 @@ velocity), which is what a developed flow through a cut does and what keeps a
 pressure boundary from being met by a swirl it cannot answer.
 
 FlowSolve, stabilized linear elements, Newton after the first iterations. The
-flow rate is integrated over the outlets from the velocities on them; the model
-is the boundary coloured by pressure.
+flow rate is integrated over the outlets from the velocities on them. The
+velocity and the pressure at every node go into the run's record as values,
+which PartCAD colours -- by the pressure, unless a picture asks for another.
 
 The `measurements`, under PartCAD's names and in its units, SI:
 
@@ -46,9 +47,7 @@ import tempfile
 # sibling module below is not importable without saying where it is.
 sys.path.append(os.path.dirname(__file__))
 import elmer_common as elmer  # noqa: E402
-from elmer_common import WARNING, support  # noqa: E402
-
-TURBULENT_REYNOLDS = 2300.0
+from elmer_common import support  # noqa: E402
 
 
 def process(path, request):
@@ -74,35 +73,37 @@ def _analyse(path, request):
         )
 
     pressures = [float(r["load"]) / (float(r["area"]) * elmer.M2_PER_MM2) for r in inlet_records]
+    notes = []
     with tempfile.TemporaryDirectory() as work:
         # A directory to keep the case in, for whoever is debugging one by hand.
         work = os.environ.get("PARTCAD_ELMER_CASE") or work
         mesh, boundaries = elmer.mesh_part(request, {**inlets, **outlets}, work, 1, rest="walls")
         log = elmer.solve(work, _sif(request, boundaries, list(inlets), pressures, list(outlets), density, viscosity))
-        points, cells, fields, _conditions = elmer.read_vtu(elmer.find_vtu(work))
+        vtu = elmer.find_vtu(work)
+        points, cells, fields, _conditions = elmer.read_vtu(vtu)
 
-    velocity = fields.get("velocity")
-    pressure = [value[0] for value in fields.get("pressure", [])]
-    if not velocity or not pressure:
-        raise support.ToolFailed("ElmerSolver produced no flow field")
-    support.write_glb(path, points, elmer.surface(points, cells), pressure)
-
-    # The triangles are gmsh's and the velocities Elmer's, joined by position.
-    at = support.match_points(mesh.coordinates, points, mesh.extent * 1e-6)
-    flow = sum(
-        support.flow_through(
-            mesh,
-            name,
-            lambda k: velocity[at[k]] if at[k] is not None else None,
-            support.outward_normal(record),
+        velocity = fields.get("velocity")
+        pressure = [value[0] for value in fields.get("pressure", [])]
+        if not velocity or not pressure:
+            raise support.ToolFailed("ElmerSolver produced no flow field")
+        # The triangles are gmsh's and the velocities Elmer's, joined by position.
+        at = support.match_points(mesh.coordinates, points, mesh.extent * 1e-6)
+        flow, outlet_area, mean_speed = _flow(mesh, at, velocity, outlets, outlet_records)
+        # At the nodes: FlowSolve is a finite element solver, and a node is
+        # where it says what the velocity is.
+        speeds = elmer.magnitude(velocity)
+        peak_speed = elmer.peak(speeds)
+        fastest = elmer.where(points, speeds)
+        # What Elmer read and wrote, kept for 'pc cae export' before the
+        # working directory goes, and what it worked out, as values, which
+        # PartCAD colours (see 'elmer_common.keep').
+        elmer.keep(
+            request,
+            work,
+            vtu,
+            result=lambda kept: _result(kept, points, cells, fields, peak_speed, fastest, flow, request, notes),
         )
-        for name, record in zip(outlets, outlet_records)
-    )
-    outlet_area = sum(float(record["area"]) for record in outlet_records) * elmer.M2_PER_MM2
-    mean_speed = flow / outlet_area if outlet_area else None
-    # At the nodes: FlowSolve is a finite element solver, and a node is where
-    # it says what the velocity is.
-    peak_speed = max(elmer.magnitude(velocity))
+
     reynolds = _reynolds(density, viscosity, mean_speed, outlet_area)
 
     def pressure_at(k):
@@ -116,7 +117,7 @@ def _analyse(path, request):
     # makes nought.
     pressure_drop = _difference(_mean_over(mesh, inlets, pressure_at), _mean_over(mesh, outlets, pressure_at))
 
-    findings.extend(_verdict(log, flow, peak_speed, reynolds, request))
+    findings.extend(_verdict(log, flow, peak_speed, reynolds, request, fastest))
     return {
         "success": True,
         "findings": findings,
@@ -137,8 +138,66 @@ def _analyse(path, request):
                 ", ".join("%.4g Pa" % value for value in pressures),
                 mesh.element_count,
             )
-        ],
+        ]
+        + notes,
     }
+
+
+def _flow(mesh, at, velocity, outlets, outlet_records):
+    """'(flow rate, outlets' area, mean speed)' through the outlets, in SI: the speed None with no area to divide by.
+
+    'at' is the index in Elmer's result of each node of gmsh's mesh, or None
+    ('cae_support.match_points').
+    """
+    flow = sum(
+        support.flow_through(
+            mesh,
+            name,
+            lambda k: velocity[at[k]] if at[k] is not None else None,
+            support.outward_normal(record),
+        )
+        for name, record in zip(outlets, outlet_records)
+    )
+    outlet_area = sum(float(record["area"]) for record in outlet_records) * elmer.M2_PER_MM2
+    return flow, outlet_area, (flow / outlet_area if outlet_area else None)
+
+
+def _result(kept, points, cells, fields, peak_speed, fastest, flow, request, notes):
+    """What this run worked out, into its record: every array of Elmer's result file, per node.
+
+    The velocity in m/s and the static pressure in Pa, relative - the outlets
+    are left free at nought ('elmer_common.ARRAYS'), which its quantity says -
+    with the limits they were judged against: the speed, where 'max_velocity'
+    says one, and the flow rate, where 'min_flow_rate' does. The pressure is
+    what a picture shows unless it is asked for another: what this package drew.
+    """
+    result = elmer.result_of(kept, points, cells)
+    elmer.put_arrays(result, notes, fields)
+    limit = request.get("max_velocity")
+    if limit is not None and math.isfinite(float(limit)) and math.isfinite(peak_speed):
+        result.limit(
+            "velocity",
+            threshold=float(limit),
+            peak=peak_speed,
+            unit="m/s",
+            quantity="speed",
+            name="speed allowed",
+            at=fastest,
+        )
+    minimum = request.get("min_flow_rate")
+    if minimum is not None and math.isfinite(float(minimum)) and math.isfinite(flow):
+        result.limit(
+            "flow_rate",
+            threshold=float(minimum),
+            peak=flow,
+            unit="m^3/s",
+            quantity="flow rate",
+            name="lowest flow rate allowed",
+            # A floor: it held where the flow is at it or above.
+            held=flow >= float(minimum),
+        )
+    if elmer.holds(result, "pressure"):
+        result.default("pressure")
 
 
 def _reynolds(density, viscosity, mean_speed, outlet_area):
@@ -206,49 +265,26 @@ def _measurements(flow, peak_speed, mean_speed, pressure_drop, reynolds):
     return {name: float(value) for name, value in measured.items() if value is not None}
 
 
-def _verdict(log, flow, peak_speed, reynolds, request):
+def _verdict(log, flow, peak_speed, reynolds, request, fastest=None):
     """What the flow means, as findings: whether it can be trusted, then the thresholds the package configured.
 
-    A flow that did not settle, and one too fast for the laminar model this is,
-    say the numbers cannot be trusted, and name no `limit`: PartCAD fails a part
-    over them whatever its validation says. The thresholds' findings name the
-    parameter that decided each, as `limit`, and a part that states a
-    `validation:` has replaced them with limits of its own.
+    PartCAD's own verdicts ('cae_support'), which say what this package always
+    said, word for word, with the numbers that decided each. A flow that did
+    not settle, and one too fast for the laminar model this is, say the numbers
+    cannot be trusted, and name no `limit`: PartCAD fails a part over them
+    whatever its validation says. The thresholds' findings name the parameter
+    that decided each, as `limit`, and a part that states a `validation:` has
+    replaced them with limits of its own. A number that is not finite cannot be
+    judged, and is an error of its own.
     """
-    findings = []
-    if "did not converge" in log.lower() or "max iterations reached" in log.lower():
-        findings.append(
-            {"severity": WARNING, "message": "The flow did not settle: these numbers are not a steady state."}
-        )
-    if reynolds is not None and reynolds > TURBULENT_REYNOLDS:
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The flow is likely turbulent (Reynolds number about %.0f, past %.0f), and this analysis "
-                "is laminar." % (reynolds, TURBULENT_REYNOLDS),
-            }
-        )
-    limit = request.get("max_velocity")
-    if limit is not None and peak_speed > float(limit):
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The flow reaches %.3g m/s, past the %.3g m/s it is allowed." % (peak_speed, float(limit)),
-                "where": "peak speed",
-                "limit": "max_velocity",
-            }
-        )
-    minimum = request.get("min_flow_rate")
-    if minimum is not None and flow < float(minimum):
-        findings.append(
-            {
-                "severity": WARNING,
-                "message": "The part passes %.4g m^3/s, short of the %.4g m^3/s it has to." % (flow, float(minimum)),
-                "where": "flow rate",
-                "limit": "min_flow_rate",
-            }
-        )
-    return findings
+    said = log.lower()
+    findings = [
+        support.flow_not_settled(not ("did not converge" in said or "max iterations reached" in said)),
+        support.turbulent(reynolds),
+        support.velocity(peak_speed, request.get("max_velocity"), at=fastest),
+        support.flow_rate(flow, request.get("min_flow_rate")),
+    ]
+    return [finding for finding in findings if finding is not None]
 
 
 def _sif(request, boundaries, inlets, pressures, outlets, density, viscosity):

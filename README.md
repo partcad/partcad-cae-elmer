@@ -60,11 +60,12 @@ simulation measured is in newtons, so write the unit: `[0, -2.7, -155.2]` would 
 (`9.81 m/s^2`). The part's own weight is its mass, `density` times its volume, under that acceleration, in
 place of the 9.81 m/s² along -Z that `self_weight` applies otherwise; it is never a `load`.
 
-What comes back is a `<part>.<analysis>.glb` the Digital Thread shows in the analysis's tab -- coloured by
-von Mises stress, by how far each point moves in the lowest mode, by temperature, or by pressure -- a
-summary line in the log, which is a note (PartCAD logs it as INFO: a run that went fine has nothing to act
-on), **measurements** (below), and **findings**, which fail `pc qual test` of a part that states no
-`validation:`:
+What comes back is **the result**, as values -- every field Elmer worked out, node by node, which PartCAD
+colours into the `<part>.<analysis>.glb` the Digital Thread shows in the analysis's tab: by von Mises stress,
+by how far each point moves in the lowest mode, by temperature, or by pressure, unless it is asked for
+another field (below) -- a summary line in the log, which is a note (PartCAD logs it as INFO: a run that went
+fine has nothing to act on), **measurements** (below), and **findings**, which fail `pc qual test` of a part
+that states no `validation:`:
 
 * `fea`: a stress past the yield strength (an error) or past it divided by `safety_factor`, a displacement
   past `max_displacement`;
@@ -78,8 +79,93 @@ A part that states a `validation:` is judged by it, against the measurements, in
 thresholds: each finding a threshold makes names the parameter that decided it, as `limit` (`yield_strength`,
 `safety_factor`, `max_displacement`, `min_frequency`, `max_temperature`, `max_velocity`, `min_flow_rate`), and
 PartCAD does not fail a validated part over one. A finding that names none -- a port that covers nothing, a
-flow that did not settle, a flow too fast for a laminar model -- says the numbers cannot be trusted, and fails
-it all the same. The measurements are reported whether or not there are findings.
+flow that did not settle, a flow too fast for a laminar model, a number that is not one -- says the numbers
+cannot be trusted, and fails it all the same. The measurements are reported whether or not there are findings.
+
+### The result: values, which PartCAD colours
+
+No analysis draws anything. What a run worked out goes into PartCAD's record of it as **values** -- the
+mesh's outward surface and its volume, every array of Elmer's result file node by node with its name, unit
+and kind, every mode a step of its own, and the limits it was judged against with the peak each reached --
+and PartCAD colours it: the model `pc cae` hands back, the IDE's Analysis tab and a qualification's picture
+are PartCAD's colouring of the field the result shows by default, and `pc cae render` colours it again for
+whatever is asked, without running Elmer again:
+
+```shell
+pc cae render --fea -t png :bracket                                   # von Mises, the colour bar's numbers in MPa
+pc cae render --fea -t png --range allowable :bracket                 # red at the allowable stress
+pc cae render --fea -t png --field displacement --deformation 50 :bracket
+pc cae render --dynamic -t png --step 2 :bracket                      # the second mode, and its frequency
+pc cae render --thermal -t png --range 20:85 :heatsink
+pc cae export --fea -t vtu :bracket                                   # Elmer's own result file, for ParaView
+```
+
+| Analysis | Field | Unit | Kind | What it is |
+| --- | --- | --- | --- | --- |
+| `fea` | `von_mises` | MPa | scalar | the von Mises stress; what a picture shows unless asked otherwise |
+| `fea` | `displacement` | mm | vector | how far each node moves |
+| `fea` | `stress` | MPa | tensor | the stress tensor, xx yy zz xy yz xz, as StressSolve orders it |
+| `fea` | `nodal_force` | N | vector | what StressSolve writes as `displacement loads`: the reaction at a held node, the load at a loaded one |
+| `dynamic` | `displacement` | mm | vector | each mode's shape, a step per mode, lowest first, each with its frequency -- scaled for its largest displacement to be 1 mm, since a mode's amplitude is arbitrary; what a picture shows, the lowest mode unless asked for another |
+| `thermal` | `temperature` | C | scalar | the temperature, in Celsius as the input file states every one |
+| `cfd` | `velocity` | m/s | vector | the flow's velocity, a picture showing its magnitude |
+| `cfd` | `pressure` | Pa | scalar | the static pressure, relative: the outlets are left free of any traction, at nought; what a picture shows |
+
+Those are the arrays ElmerSolver writes for each analysis. Every array of its result file is handed over --
+one this package does not name above goes under its own name (`temperature flux` as `temperature_flux`),
+as Elmer wrote it and with no unit -- unless it is of a width a result holds no field of, which is left out
+and said. `dynamic` hands over **every** mode it computed, where it used to draw the first alone: step *k* is
+the *k*-th lowest frequency, whatever number Elmer gave it, and a picture asks for it with `--step k`.
+
+The limits: `fea`'s are the allowable stress -- `yield_strength` over `safety_factor` -- against the peak von
+Mises stress, which a picture's legend says as "Material held: steel - von Mises stress peaks at 120 MPa,
+under its yield strength over a safety factor of 1.5 of 167 MPa (28% to spare)", and `max_displacement`
+against the peak displacement; `dynamic`'s is `min_frequency` against the first frequency, `thermal`'s
+`max_temperature` against the hottest point, `cfd`'s `max_velocity` against the peak speed and
+`min_flow_rate` against the flow rate -- each where it is set, and each with where on the part its peak is. A
+field with a value that is not a finite number -- a run that diverged -- is left out of the result, and said;
+so is a mode whose frequency is not one.
+
+`scale_to_allowable` is no parameter any more: the range a picture is drawn over is the picture's
+(`--range allowable`), and a package that still passes it is told so once by PartCAD. It takes a PartCAD whose
+sandbox has the record writer, the result record and the shared verdicts: this package's `partcad:` floor,
+0.10.96. An older one -- or this package run outside PartCAD -- hands the run no record to write its result
+into, and the run fails saying it needs a newer one.
+
+### What a run keeps
+
+A run also keeps what Elmer read and wrote, for the next tool -- ParaView, Elmer run again by hand, a report
+-- in PartCAD's record of the run, rather than deleting it with its working directory. Each is handed out
+exactly as it was written:
+
+```shell
+pc cae export --fea -t sif :bracket          # bracket.fea.sif: the solver input file ElmerSolver ran
+pc cae export --thermal -t vtu -O out :sink  # out/sink.thermal.vtu: Elmer's own results
+```
+
+| type | what it is |
+| --- | --- |
+| `sif` | the solver input file: the solver, the material and every boundary condition |
+| `msh` | the gmsh mesh of the part, each port's faces a named group, which ElmerGrid converted |
+| `vtu` | Elmer's own result file, ASCII: every array it wrote, node by node, in SI |
+| `log` | what ElmerGrid and ElmerSolver printed as they ran (`log.ElmerGrid`, `log.ElmerSolver`) |
+
+Each file type declares these under `keeps:` in `partcad.yaml`, so a type it does not keep is refused before
+anything runs, naming the ones it does. A record is cached with the run, so exporting a kept type of a run that
+has not changed runs nothing. `vtu` is Elmer's own file: where the other solver packages keep none, PartCAD
+writes one from their result; here it hands out the one ElmerSolver wrote.
+
+### How its numbers are judged
+
+The findings are PartCAD's own verdicts (`cae_support` in PartCAD's wrappers), which every solver package
+shares. Each says what this package always said, word for word, and carries the numbers that decided it
+besides (`kind`, `quantity`, `peak`, `threshold`, `unit`, and `at`, where on the part the peak is). One change
+is deliberate: a peak that is not a finite number -- a solver that answered NaN -- is an error of its own, "its
+answer cannot be judged", whether a limit is set or not. Before, a NaN temperature or first frequency was
+judged *past* its limit -- a warning that the part "reaches nan C" or rings at "nan Hz" -- and a NaN stress,
+speed or flow rate passed every check, or was judged by whichever of the other nodes' numbers Python's `max`
+happened to land on. A first frequency is not known where any mode's is not a number, since that mode may be
+the lowest, so that cannot be judged either.
 
 ### What `fea` measures
 
@@ -119,8 +205,8 @@ a validation proves the load landed on the part rather than on nothing.
 ```
 
 Each is the square root of an eigenvalue Elmer prints, over 2π. They are sorted, each mode keeping its shape,
-rather than taken in the order Elmer numbers them, so the first frequency is the lowest and the model is
-coloured by the lowest mode.
+rather than taken in the order Elmer numbers them, so the first frequency is the lowest and so is the result's
+first mode.
 
 ### What `thermal` measures
 
@@ -172,7 +258,9 @@ flow -- with each condition's faces a named group (PartCAD's `cae_support.mesh()
 mesh and says which number each group became. A solver input file is written for StressSolve (static, or as
 an eigen analysis), HeatSolve or FlowSolve, and ElmerSolver runs it. The fields come back as an ASCII VTU
 file -- for `fea` with the boundary elements in it too, each under the number of its condition, which is how the
-held nodes are found again -- and the eigenvalues from the log.
+held nodes are found again -- and the eigenvalues from the log. Every array of that file goes into PartCAD's
+record of the run, node by node, and the files the run wrote are kept beside it, before its working directory
+is deleted.
 
 ### Measured
 
@@ -235,17 +323,25 @@ Python version -- not by a version. Run `./image-tag.sh` after changing any of t
 ## Tests
 
 ```shell
-pytest
+pytest                                                              # beside an installed partcad
+PARTCAD_WRAPPERS=../partcad/src/partcad/wrappers pytest             # or against a checkout of PartCAD
 ```
 
-beside an installed `partcad` (the scripts import PartCAD's sandbox helpers; `conftest.py` finds them). The
-readers, the input files and the messages a machine without Elmer gets are checked everywhere, and so is what
-each analysis answers with -- run against a stand-in for Elmer: the measurements in PartCAD's units, the
-reaction summed over the held nodes alone and each once, the modes sorted and the lowest one drawn, every
-threshold's finding naming its `limit` and every doubt naming none, and the summary as a note. Where Elmer,
-gmsh and build123d are all present, the example cantilever is analysed three ways and the pipe once, and each
-is compared with its closed forms -- including a reaction that balances the load and the weight, by
-equilibrium.
+The scripts import PartCAD's sandbox helpers, and the tests read a run's result back with PartCAD's own
+reader; `conftest.py` finds them in the directory `PARTCAD_WRAPPERS` names, or else in the `partcad` installed
+beside the tests. CI runs the suite against PartCAD's `devel` (`.github/workflows/test.yml`; the repository
+variable `PARTCAD_REF` names another ref). The readers, the input files and the messages a machine without
+Elmer gets are checked everywhere, and so is what each analysis answers with -- run against a stand-in for
+Elmer that writes the mesh, the input file, the logs and the result file of each analysis into its working
+directory: the measurements in PartCAD's units, the reaction summed over the held nodes alone and each once,
+the modes sorted, every threshold's finding naming its `limit` and every doubt naming none, each finding in
+the words this package always used, a NaN that cannot be judged, the summary as a note -- and what the run
+keeps and the result it hands over, read back from its record: every field in its unit and kind, the tensor
+in its order, every mode a step with its frequency and its own shape, the limits with their peaks and where
+they are, the default field, the volume, a field that is not finite left out and said, and a run with no
+record refused. Where Elmer, gmsh and build123d are all present, the example cantilever is analysed three ways
+and the pipe once, and each is compared with its closed forms -- including a reaction that balances the load
+and the weight, by equilibrium -- and its result with what it measured.
 
 To keep a case for inspection, set `PARTCAD_ELMER_CASE` to an empty directory before the daemon starts.
 

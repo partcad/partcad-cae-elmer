@@ -3,23 +3,34 @@
 # The structure is identical to `//builtin/export` and `//builtin/render` -- see
 # `docs/source/config_output.rst` in the `partcad` repository for what each field
 # means. What makes these analyses is the section they are declared in: `cae:`.
-# Each writes binary glTF, the result being a 3D field the Digital Thread turns
-# and zooms, and answers with `findings` beside it: an empty list is a pass, and
-# is what `pc qual test` requires.
+# Each hands what it worked out to PartCAD as values -- the mesh, every array of
+# Elmer's result file node by node with its unit, every mode a step, and the
+# limits it judged them against -- in PartCAD's record of the run, which PartCAD
+# colours into the binary glTF the Digital Thread turns and zooms; and answers
+# with `findings` beside it: an empty list is a pass, and is what
+# `pc qual test` requires.
 #
 # Elmer is the one solver here that covers all four: stress, modes, heat and
 # flow are each a solver module of the same ElmerSolver, driven by one kind of
 # input file.
 
 name: //pub/feature/cae/elmer
+# The release whose sandbox has the record writer, the result record and the
+# shared verdicts every script imports ('cae_support'): what each run keeps, the
+# values it hands over, and how its numbers are judged. See 'keeps:' below.
+# 0.10.86 to 0.10.95 were published without them, and an older one has no such
+# module to import, so this branch reaches the one other packages track only
+# once 0.10.96 is published - checked again when it merges: a release cut
+# before then moves it.
+partcad: ">=0.10.96"
 desc: |
   Static stress, modal, steady heat transfer and laminar flow analysis, by
   [Elmer](https://www.elmerfem.org/).
 
   Each analysis meshes the part with gmsh -- the faces each port covers named --
   converts the mesh with ElmerGrid, writes a solver input file and runs
-  ElmerSolver. The answer is a coloured model and measurements, and findings
-  when a threshold is crossed.
+  ElmerSolver. The answer is what it worked out, as values PartCAD colours,
+  and measurements, and findings when a threshold is crossed.
 
 # What the scripts import. Declared even though the image carries them, because
 # `dockerImage` says where the analyses run *best*, not where they run at all: a
@@ -32,7 +43,8 @@ pythonRequirements:
 
 cae:
   fea:
-    desc: A linear static stress analysis, as a glTF coloured by von Mises stress plus findings.
+    desc: A linear static stress analysis - von Mises stress, the displacement, the stress tensor and the nodal force at every node - plus findings.
+    nickname: Elmer FEA
     path: fea_elmer.py
     extension: glb
     # Elmer built from source on PartCAD's base image, for amd64 and arm64. The
@@ -46,6 +58,17 @@ cae:
     # reads it, rather than have it answered as if it had not been written --
     # every load straight down, the part weighed the way it is drawn.
     reads: [force, gravity]
+
+    # What a run keeps of what Elmer read and wrote, by type, for
+    # 'pc cae export -t <type>': each file exactly as it was written, rather
+    # than deleted with the run's working directory. Declared here so that an
+    # export knows which types it can ask for before anything runs; the script
+    # keeps every one of them that the run wrote ('elmer_common.KEPT').
+    keeps:
+      sif: {desc: "The solver input file ElmerSolver ran: StressSolve, the material, the body force and every condition"}
+      msh: {desc: "The gmsh mesh of the part, each port's faces a named group, which ElmerGrid converted"}
+      vtu: {desc: "Elmer's own results, node by node - the displacement, the stresses and the nodal forces - as ParaView reads them"}
+      log: {desc: "What ElmerGrid and ElmerSolver printed as they ran"}
 
     # The mesh: the largest tetrahedron as a fraction of the part's largest
     # dimension, and quadratic elements -- linear ones are far too stiff in
@@ -71,25 +94,30 @@ cae:
     safety_factor: 1.5
     max_displacement: 1.0
 
-    # What the colours of the model stand for. Off, blue is no stress and red
-    # is this run's own peak, whatever that is: the picture that shows where a
-    # part is loaded, and the one this implementation has always drawn. On,
-    # red is the allowable stress -- the `yield_strength` this run is handed
-    # over `safety_factor`, which is the part's material's only where PartCAD
-    # fills it (see above) -- and anything past it stays
-    # red: a stronger material makes the same part look cooler, a part close
-    # to failing looks it, and two runs read on one scale.
-    scale_to_allowable: false
+    # What the colours of a picture stand for is the picture's to say, not this
+    # implementation's: the run hands PartCAD its values, and
+    # 'pc cae render --range allowable' draws red at the allowable stress - the
+    # `yield_strength` over `safety_factor` the run was judged by, which the
+    # result carries as its limit. ('scale_to_allowable' was a parameter here,
+    # and made the range of a picture part of the key of a run.)
 
     # Whether the part's own weight acts on it too: 9.81 m/s^2 along -Z, unless
     # the part states 'gravity:' in its 'fea:', which replaces this.
     self_weight: true
 
   dynamic:
-    desc: The natural frequencies of the part as it is held, as a glTF of its first mode shape plus findings.
+    desc: The natural frequencies of the part as it is held - every mode a step, with its frequency and its shape - plus findings.
+    nickname: Elmer modal
     path: dynamic_elmer.py
     extension: glb
     dockerImage: ghcr.io/partcad/partcad-cae-elmer:f14dcaefcd93
+    # What a run keeps, for 'pc cae export -t <type>': see `fea` above.
+    keeps:
+      sif: {desc: "The solver input file ElmerSolver ran: StressSolve as an eigen analysis, the material and every condition"}
+      msh: {desc: "The gmsh mesh of the part, each port's faces a named group, which ElmerGrid converted"}
+      vtu: {desc: "Elmer's own results, node by node - the shape of every mode - as ParaView reads them"}
+      log: {desc: "What ElmerGrid and ElmerSolver printed as they ran"}
+
     mesh_size: 0.05
     mesh_order: 2
     youngs_modulus: 2.1e+11
@@ -103,10 +131,18 @@ cae:
     # min_frequency: 100
 
   thermal:
-    desc: Steady heat conduction through the part, as a glTF coloured by temperature plus findings.
+    desc: Steady heat conduction through the part - the temperature at every node - plus findings.
+    nickname: Elmer thermal
     path: thermal_elmer.py
     extension: glb
     dockerImage: ghcr.io/partcad/partcad-cae-elmer:f14dcaefcd93
+    # What a run keeps, for 'pc cae export -t <type>': see `fea` above.
+    keeps:
+      sif: {desc: "The solver input file ElmerSolver ran: HeatSolve, the conductivity and every condition"}
+      msh: {desc: "The gmsh mesh of the part, each port's faces a named group, which ElmerGrid converted"}
+      vtu: {desc: "Elmer's own results, node by node - the temperature - as ParaView reads them"}
+      log: {desc: "What ElmerGrid and ElmerSolver printed as they ran"}
+
     mesh_size: 0.05
     mesh_order: 2
     # W/(m*K) -- steel -- and the temperature (Celsius) `convection:` cools
@@ -121,10 +157,18 @@ cae:
     # max_temperature: 85
 
   cfd:
-    desc: Steady laminar incompressible flow through the part, as a glTF coloured by pressure plus findings.
+    desc: Steady laminar incompressible flow through the part - the velocity and the pressure at every node - plus findings.
+    nickname: Elmer CFD
     path: cfd_elmer.py
     extension: glb
     dockerImage: ghcr.io/partcad/partcad-cae-elmer:f14dcaefcd93
+    # What a run keeps, for 'pc cae export -t <type>': see `fea` above.
+    keeps:
+      sif: {desc: "The solver input file ElmerSolver ran: FlowSolve, the fluid and every inlet, outlet and wall"}
+      msh: {desc: "The gmsh mesh of the part, each port's faces a named group, which ElmerGrid converted"}
+      vtu: {desc: "Elmer's own results, node by node - the velocity and the pressure - as ParaView reads them"}
+      log: {desc: "What ElmerGrid and ElmerSolver printed as they ran"}
+
     # How long a solve may be silent before PartCAD's client gives up on it, in
     # seconds: a flow is the slowest analysis there is, and the client's default
     # is five minutes. PartCAD announces this window while the analysis runs.

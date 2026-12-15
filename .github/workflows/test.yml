@@ -1,0 +1,69 @@
+# What this package's tests check: the VTU and eigenvalue readers, the solver
+# input files, the verdicts, what a run keeps, and the result it hands PartCAD
+# as values -- each analysis run against a stand-in for Elmer that writes what
+# gmsh, ElmerGrid and ElmerSolver write, and its record read back with
+# PartCAD's own reader.
+#
+# `image.yml` builds the runtime and does nothing else; until this, no test of
+# this package ran anywhere but on a contributor's machine.
+#
+# Elmer itself is not installed: it is a PPA and a package, not one apt line,
+# and the image is where it runs. So the runs end to end -- the cantilever and
+# the pipe against their closed forms -- skip here, and say so.
+#
+# PartCAD's half of a run -- its verdicts, its record writer and the result
+# record (`cae_support`, `record` and `cae_result`, in its wrappers) -- is read
+# from a checkout of PartCAD, `devel` unless the repository variable
+# `PARTCAD_REF` names another ref: a change there that moves the contract fails
+# here before it is released. A PartCAD without the result record skips the
+# tests that need it, and says so.
+name: Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: PartCAD's wrappers
+        uses: actions/checkout@v5
+        with:
+          repository: partcad/partcad
+          ref: ${{ vars.PARTCAD_REF || 'devel' }}
+          path: partcad
+          sparse-checkout: src/partcad/wrappers
+
+      - uses: actions/setup-python@v5
+        with:
+          # What the image runs, and this package declares no other.
+          python-version: "3.11"
+
+      - name: Install
+        run: |
+          set -e
+          python -m pip install --upgrade pip
+          # What the tests read the declaration with, and what the scripts
+          # import (`pythonRequirements`) short of gmsh, which only a run end
+          # to end needs -- and that needs Elmer, which is not here.
+          python -m pip install pytest pyyaml numpy
+
+      - name: Run the tests
+        env:
+          PARTCAD_WRAPPERS: ${{ github.workspace }}/partcad/src/partcad/wrappers
+        run: pytest -v -rs test_elmer.py
