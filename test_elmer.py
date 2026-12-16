@@ -1441,3 +1441,17 @@ def test_each_mode_s_six_stress_components_are_one_tensor_of_that_mode():
     combined = elmer.tensors(fields)
     assert sorted(combined) == ["stress EigenMode2"]
     assert combined["stress EigenMode2"][0] == (5e7, 2e6, 0.0, 3e6, 0.0, 1e6)
+
+
+def test_every_implementation_says_it_hands_back_its_result_as_values():
+    """'result: values': PartCAD colours what it hands back, and takes 'scale_to_allowable' out of its request alone.
+
+    An implementation that does not say so is asked as a package of before was,
+    the parameter and all - which is how PartCAD keeps drawing those as they
+    drew themselves.
+    """
+    import yaml
+
+    config = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), "partcad.yaml"), encoding="utf-8"))
+    declared = {name: impl.get("result") for name, impl in config["cae"].items() if isinstance(impl, dict)}
+    assert declared and set(declared.values()) == {"values"}, declared
