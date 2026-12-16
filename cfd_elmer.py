@@ -130,15 +130,15 @@ def _analyse(path, request):
         # A note rather than a warning, which PartCAD logs as INFO: a run that
         # found nothing has nothing the reader has to act on.
         "notes": [
-            "Flow rate %.4g m^3/s (%.4g L/min), mean outlet speed %s m/s, peak speed %.4g m/s, Reynolds number "
+            "Flow rate %s m^3/s (%s L/min), mean outlet speed %s m/s, peak speed %s m/s, Reynolds number "
             "%s, driven by %s, over %d elements"
             % (
-                flow,
-                flow * 60000.0,
-                "%.4g" % mean_speed if mean_speed is not None else "unknown",
-                peak_speed,
-                "%.3g" % reynolds if reynolds is not None else "unknown",
-                ", ".join("%.4g Pa" % value for value in pressures),
+                support.figures(flow, 4),
+                support.figures(flow * 60000.0, 4),
+                support.figures(mean_speed, 4) if mean_speed is not None else "unknown",
+                support.figures(peak_speed, 4),
+                support.figures(reynolds) if reynolds is not None else "unknown",
+                ", ".join("%s Pa" % support.figures(value, 4) for value in pressures),
                 mesh.element_count,
             )
         ]

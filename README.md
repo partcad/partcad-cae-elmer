@@ -347,7 +347,8 @@ in its order, every mode a step with its frequency and its own shape, the limits
 they are, the default field, the volume, a field that is not finite left out and said, and a run with no
 record refused. Where Elmer, gmsh and build123d are all present, the example cantilever is analysed three ways
 and the pipe once, and each is compared with its closed forms -- including a reaction that balances the load
-and the weight, by equilibrium -- and its result with what it measured.
+and the weight, by equilibrium -- and its result with what it measured. CI runs the suite in this package's
+image with `PC_REQUIRE_SOLVER=1`, where those fail, rather than skip, without one of the three.
 
 To keep a case for inspection, set `PARTCAD_ELMER_CASE` to an empty directory before the daemon starts.
 

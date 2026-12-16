@@ -98,7 +98,7 @@ def _analyse(path, request):
         # found nothing has nothing the reader has to act on.
         "notes": [
             "Natural frequencies %s Hz, over %d elements"
-            % (", ".join("%.5g" % value for value in frequencies), mesh.element_count)
+            % (", ".join(support.figures(value, 5) for value in frequencies), mesh.element_count)
         ]
         + notes,
     }

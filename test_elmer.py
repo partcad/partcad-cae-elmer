@@ -31,7 +31,7 @@ import os
 
 import pytest
 
-from conftest import NO_RECORD  # noqa: E402
+from conftest import NO_RECORD, import_needed, needs  # noqa: E402
 
 # The scripts import PartCAD's half of a run as they load: without one, none of
 # them can be, and every test here is skipped, with the reason the ones that
@@ -291,12 +291,12 @@ def _elmer_here():
         return False
 
 
-needs_elmer = pytest.mark.skipif(not _elmer_here(), reason="needs Elmer")
+needs_elmer = needs(_elmer_here(), "needs Elmer")
 
 
 def _cantilever(analysis, tmp_path):
-    build123d = pytest.importorskip("build123d")
-    pytest.importorskip("gmsh")
+    build123d = import_needed("build123d")
+    import_needed("gmsh")
     root = {"port": "root", "location": [[-50, 0, 0], [0, 0, 1], 0]}
     tip = {"port": "tip", "location": [[50, 0, 0], [0, 0, 1], 0]}
     if analysis == "fea":
@@ -429,8 +429,8 @@ def test_the_pipe_flows_as_hagen_poiseuille(tmp_path):
 
     Coarser than the example's mesh, to be quick, and so a few percent short.
     """
-    build123d = pytest.importorskip("build123d")
-    pytest.importorskip("gmsh")
+    build123d = import_needed("build123d")
+    import_needed("gmsh")
     request = {
         "analysis": "cfd",
         "wrapped": build123d.Cylinder(radius=5, height=100).wrapped,
@@ -471,6 +471,7 @@ def test_the_allowable_is_the_yield_strength_over_the_safety_factor():
     assert fea_elmer._allowable({}) == pytest.approx(2.5e8 / 1.5)
 
 
+@pytest.mark.record
 def test_the_allowable_is_named_as_a_legend_says_it():
     assert fea_elmer._allowable_name({}) == "yield strength over a safety factor of 1.5"
     assert fea_elmer._allowable_name({"safety_factor": 1}) == "yield strength"
@@ -488,12 +489,22 @@ def test_scale_to_allowable_is_no_parameter_and_every_type_has_a_nickname():
     assert not hasattr(fea_elmer, "_top")
 
 
+@pytest.mark.record
 def test_the_summary_gives_the_peak_as_a_share_of_the_allowable():
     line = fea_elmer._summary(1.0e8, 0.5, 1234, {"yield_strength": 3.0e8, "safety_factor": 1.5})
     assert "50% of the allowable 200 MPa" in line
     assert "1234 elements" in line
 
 
+@pytest.mark.record
+def test_the_summary_writes_its_numbers_as_the_legend_does():
+    """'cae_support.figures', as PartCAD's legend writes them: 29130 MPa, not '2.913e+04 MPa' (review K10)."""
+    line = fea_elmer._summary(2.9134e10, 0.01234, 10, {"yield_strength": 3.0e10, "safety_factor": 1.5})
+    assert line.startswith("Peak von Mises stress 29130 MPa (146% of the allowable 20000 MPa)")
+    assert "peak displacement 0.01234 mm" in line
+
+
+@pytest.mark.record
 def test_a_yield_strength_of_nought_is_said_rather_than_divided_by():
     """The summary is said after the solve: a ZeroDivisionError there would lose the run."""
     line = fea_elmer._summary(1.0e8, 0.5, 1234, {"yield_strength": 0})
@@ -629,7 +640,9 @@ def test_a_flow_threshold_s_finding_names_it_and_a_doubt_names_none():
 
 # What this package's findings said before it moved onto PartCAD's verdicts,
 # word for word: '(severity, message, where, limit)'. The shared ones say the
-# same, and carry the numbers that decided each besides.
+# same, and carry the numbers that decided each besides - every number in them
+# as PartCAD writes one for a person ('cae_support.figures', review K10): a
+# safety factor of 1.5, not 1.50.
 _AS_IT_WROTE = [
     (
         lambda: fea_elmer._verdict(3.0e8, 0.1, {"yield_strength": 2.5e8}),
@@ -649,7 +662,7 @@ _AS_IT_WROTE = [
         [
             (
                 "warning",
-                "The part does not reach the safety factor of 1.50: peak stress 200 MPa against an allowable 167 MPa.",
+                "The part does not reach the safety factor of 1.5: peak stress 200 MPa against an allowable 167 MPa.",
                 "peak von Mises stress",
                 "safety_factor",
             ),

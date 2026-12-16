@@ -170,7 +170,7 @@ def _allowable_name(request):
     factor = float(request.get("safety_factor", 1.5))
     if factor == 1:
         return "yield strength"
-    return "yield strength over a safety factor of %g" % factor
+    return "yield strength over a safety factor of %s" % support.figures(factor)
 
 
 def _measurements(peak_stress, peak_displacement, reaction):
@@ -316,15 +316,15 @@ def _summary(peak_stress, peak_displacement, elements, request):
     """The one line said of every run: its peaks, and the peak stress as a share of what the part is held to."""
     allowable = _allowable(request)
     if allowable > 0:
-        share = "%.0f%% of the allowable %.3g MPa" % (100.0 * peak_stress / allowable, allowable / 1e6)
+        share = "%.0f%% of the allowable %s MPa" % (100.0 * peak_stress / allowable, support.figures(allowable / 1e6))
     else:
         # A yield strength of nought is a configuration nobody meant, and
         # '_verdict' says so; the summary still has to be said.
         share = "no allowable stress: 'yield_strength' is not positive"
-    return "Peak von Mises stress %.4g MPa (%s), peak displacement %.4g mm, over %d elements" % (
-        peak_stress / 1e6,
+    return "Peak von Mises stress %s MPa (%s), peak displacement %s mm, over %d elements" % (
+        support.figures(peak_stress / 1e6, 4),
         share,
-        peak_displacement,
+        support.figures(peak_displacement, 4),
         elements,
     )
 

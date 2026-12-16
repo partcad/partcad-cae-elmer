@@ -99,8 +99,8 @@ def _analyse(path, request):
         # A note rather than a warning, which PartCAD logs as INFO: a run that
         # found nothing has nothing the reader has to act on.
         "notes": [
-            "Temperature from %.4g C to %.4g C, %.4g W put in, over %d elements"
-            % (coldest, hottest, put_in, mesh.element_count)
+            "Temperature from %s C to %s C, %s W put in, over %d elements"
+            % (support.figures(coldest, 4), support.figures(hottest, 4), support.figures(put_in, 4), mesh.element_count)
         ]
         + notes,
     }
